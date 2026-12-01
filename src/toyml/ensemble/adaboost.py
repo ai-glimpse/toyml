@@ -1,18 +1,12 @@
 import abc
-import logging
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-logger = logging.getLogger(__name__)
 
 
-@dataclass
-class BaseWeakLearner:
+class BaseWeakLearner(abc.ABC):
+    """A learner that fits weighted samples and predicts binary labels."""
+
     @abc.abstractmethod
     def fit(self, dataset: list[list[float]], weights: list[float], labels: list[int]) -> BaseWeakLearner:
         raise NotImplementedError
@@ -21,11 +15,9 @@ class BaseWeakLearner:
     def predict(self, x: list[float]) -> int:
         raise NotImplementedError
 
-    @abc.abstractmethod
     def get_predict_labels(self) -> list[int]:
         raise NotImplementedError
 
-    @abc.abstractmethod
     def get_error_rate(self) -> float:
         raise NotImplementedError
 
@@ -50,92 +42,136 @@ class AdaBoost:
         2. Zhou Zhihua
     """
 
+    type _Ensemble = list[tuple[float, BaseWeakLearner]]
+
     weak_learner: type[BaseWeakLearner]
-    """
-    The weak learner to be used in the AdaBoost algorithm.
-    """
+    """A no-argument learner class implementing weighted fit and binary predict."""
     n_weak_learner: int = 5
-    """
-    The number of weak learners to be used in the AdaBoost algorithm.
-    """
+    """Maximum number of boosting rounds."""
     predict_labels_: list[int] | None = field(default=None, init=False)
-    """
-    The prediction labels of the training dataset.
-    """
+    """Predictions for the training samples, in input order."""
     training_error_rate_: float | None = field(default=None, init=False)
-    """
-    The error rate of the training dataset.
-    """
+    """Unweighted error rate of the fitted ensemble on the training samples."""
 
-    _n: int = field(default=-1, init=False)
-    """
-    The number of samples in the training dataset.
-    """
-    _weights: list[float] = field(default_factory=list, init=False)
-    """
-    The weights of samples in the training dataset.
-    """
-    _base_clf_labels: list[list[int]] = field(default_factory=list, init=False)
-    """
-    The prediction labels of the base classifiers.
-    """
-    _weak_learner_predicts: list[Callable[..., Any]] = field(default_factory=list, init=False)
-    """
-    The prediction functions of the weak learners.
-    """
-    _alphas: list[float] = field(default_factory=list, init=False)
-    """
-    The alpha values of the weak learners.
-    """
+    _ensemble: _Ensemble = field(default_factory=list, init=False)
+    _n_features: int = field(default=0, init=False)
 
-    def fit(
-        self,
-        dataset: list[list[float]],
-        labels: list[int],
-    ) -> AdaBoost:
-        """Fit the AdaBoost model."""
-        # for model training(Gm)
-        self._n = len(labels)
-        self._weights: Any = [1.0 / self._n] * self._n
-        # we use -2 to initialize the class which can handle cases
-        # such as multi-classes(0, 1, 2, ...) and binary classes(-1, 1)
-        self._base_clf_labels = [[-2] * self._n for _ in range(self.n_weak_learner)]
-        # base clf models
-        self._weak_learner_predicts: list[Callable[..., int]] = []
-        self._alphas = [0.0] * self.n_weak_learner
+    def fit(self, dataset: list[list[float]], labels: list[int]) -> AdaBoost:
+        """Fit binary classifiers sequentially, preserving the previous result on failure.
 
-        for m in range(self.n_weak_learner):
-            model = self.weak_learner().fit(dataset, self._weights, labels)
-            self._base_clf_labels[m] = model.get_predict_labels()
-            self._weak_learner_predicts.append(model.predict)
-            error_rate = model.get_error_rate()
-            # Warning when the error rate is too large
-            if error_rate > 0.5:
-                logger.warning(f"Weak learner error rate = {error_rate} < 0.5")  # noqa: G004
-            alpha = 0.5 * math.log((1 - error_rate) / error_rate)
-            self._alphas[m] = alpha
-            # update the weights
-            weights = [0.0] * self._n
-            for i in range(self._n):
-                weights[i] = self._weights[i] * math.exp(-alpha * labels[i] * self._base_clf_labels[m][i])
-            self._weights = [weight / sum(weights) for weight in weights]
-        # collect training dataset result
-        self.predict_labels_ = [self.predict(x) for x in dataset]
-        self.training_error_rate_ = sum(self.predict_labels_[i] != labels[i] for i in range(self._n)) / self._n
+        Args:
+            dataset: Non-empty, equally sized rows of finite numeric features.
+            labels: One binary label (-1 or +1) per row.
+
+        Returns:
+            The fitted instance.
+
+        Raises:
+            ValueError: If inputs or predictions are invalid, or the first learner
+                has weighted error at least 0.5.
+        """
+        self._validate_fit(dataset, labels)
+        ensemble = self._boost(dataset, labels)
+        predictions = [self._vote(point, ensemble) for point in dataset]
+        error = sum(actual != predicted for actual, predicted in zip(labels, predictions, strict=True)) / len(labels)
+
+        self._ensemble, self._n_features = ensemble, len(dataset[0])
+        self.predict_labels_, self.training_error_rate_ = predictions, error
         return self
 
     def predict(self, x: list[float]) -> int:
-        """Predict the label of the input sample."""
-        if not self._weak_learner_predicts:
-            msg = "The model is not fitted yet!"
+        """Return the weighted majority label; a zero vote chooses +1.
+
+        Raises:
+            ValueError: If unfitted, or the query or a learner's prediction is invalid.
+        """
+        if not self._ensemble:
+            msg = "The model is not fitted yet"
             raise ValueError(msg)
-        ensemble_predict = 0
-        for m in range(self.n_weak_learner):
-            model_predict = self._weak_learner_predicts[m]
-            ensemble_predict += self._alphas[m] * model_predict(x)
-        if ensemble_predict >= 0:
-            return 1
-        return -1
+        _validate_point(x, self._n_features)
+        return self._vote(x, self._ensemble)
+
+    def _boost(self, dataset: list[list[float]], labels: list[int]) -> _Ensemble:
+        """Train learners against the evolving sample distribution."""
+        weights = [1.0 / len(labels)] * len(labels)
+        ensemble: AdaBoost._Ensemble = []
+        for _ in range(self.n_weak_learner):
+            model = self.weak_learner().fit(dataset, weights.copy(), labels)
+            predictions = [model.predict(point) for point in dataset]
+            _validate_labels(predictions)
+            error = sum(
+                weight
+                for weight, actual, predicted in zip(weights, labels, predictions, strict=True)
+                if actual != predicted
+            )
+            if error >= 0.5:
+                if not ensemble:
+                    msg = "Weak learner error rate must be less than 0.5 to fit AdaBoost"
+                    raise ValueError(msg)
+                break
+            if error == 0:
+                ensemble.append((1.0, model))
+                break
+            alpha = 0.5 * math.log((1 - error) / error)
+            ensemble.append((alpha, model))
+            weights = self._update_weights(weights, labels, predictions, alpha)
+        return ensemble
+
+    @staticmethod
+    def _update_weights(weights: list[float], labels: list[int], predictions: list[int], alpha: float) -> list[float]:
+        updated = [
+            weight * math.exp(-alpha * actual * predicted)
+            for weight, actual, predicted in zip(weights, labels, predictions, strict=True)
+        ]
+        total = sum(updated)
+        return [weight / total for weight in updated]
+
+    @staticmethod
+    def _vote(point: list[float], ensemble: _Ensemble) -> int:
+        predictions = [model.predict(point) for _, model in ensemble]
+        _validate_labels(predictions)
+        score = sum(alpha * predicted for (alpha, _), predicted in zip(ensemble, predictions, strict=True))
+        return 1 if score >= 0 else -1
+
+    def _validate_fit(self, dataset: list[list[float]], labels: list[int]) -> None:
+        _validate_training_data(dataset, labels)
+        if isinstance(self.n_weak_learner, bool) or not isinstance(self.n_weak_learner, int) or self.n_weak_learner < 1:
+            msg = "n_weak_learner must be a positive integer"
+            raise ValueError(msg)
+
+
+def _validate_training_data(dataset: list[list[float]], labels: list[int]) -> None:
+    if not dataset or not dataset[0]:
+        msg = "The dataset must contain at least one sample and one feature"
+        raise ValueError(msg)
+    if len(dataset) != len(labels):
+        msg = "Each sample must have one label"
+        raise ValueError(msg)
+    for point in dataset:
+        _validate_point(point, len(dataset[0]))
+    _validate_labels(labels)
+
+
+def _validate_point(point: list[float], dimension: int) -> None:
+    if len(point) != dimension:
+        msg = "All samples must have the fitted feature dimension"
+        raise ValueError(msg)
+    if not all(_finite_number(value) for value in point):
+        msg = "Features must be finite numeric values"
+        raise ValueError(msg)
+
+
+def _validate_labels(labels: list[int]) -> None:
+    if any(isinstance(label, bool) or label not in (-1, 1) for label in labels):
+        msg = "Labels and predictions must be -1 or +1"
+        raise ValueError(msg)
+
+
+def _finite_number(value: object) -> bool:
+    try:
+        return isinstance(value, (int, float)) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 @dataclass
