@@ -33,7 +33,7 @@ class KNN:
     k: int
     """Number of neighbors in the vote, from one to the training sample count."""
     std_transform: bool = True
-    """Whether to standardize features using the training means and sample standard deviations."""
+    """Whether to standardize features using training means and population standard deviations (ddof=0)."""
     distance_metric: Literal["euclidean"] = field(default="euclidean", kw_only=True)
     """Distance used to rank neighbors. Currently supports `"euclidean"`."""
     dataset_: list[list[float]] | None = field(default=None, init=False)
@@ -171,7 +171,8 @@ class Standardizer:
 
     Provides methods to fit a standardization model to a dataset,
     transform datasets using the fitted model, and perform both operations
-    in a single step.
+    in a single step. Uses population standard deviations (ddof=0), with unit
+    scale for constant features.
     """
 
     _column_stats: list[tuple[float, float, float]] = field(default_factory=list, init=False)
@@ -187,14 +188,10 @@ class Standardizer:
             The fitted Standardizer instance.
 
         Raises:
-            ValueError: If features are empty, inconsistent, non-finite, or cannot be scaled.
+            ValueError: If features are empty, inconsistent, or non-finite.
         """
         self._validate_dataset(dataset)
-        try:
-            self._column_stats = [self._fit_column(column) for column in zip(*dataset, strict=True)]
-        except OverflowError as exc:
-            msg = "Standardization statistics exceed the floating-point range"
-            raise ValueError(msg) from exc
+        self._column_stats = [self._fit_column(column) for column in zip(*dataset, strict=True)]
         return self
 
     def transform(self, dataset: list[list[float]]) -> list[list[float]]:
@@ -233,12 +230,12 @@ class Standardizer:
     @staticmethod
     def _fit_column(column: tuple[float, ...]) -> tuple[float, float, float]:
         unit = 1.0
-        std = statistics.stdev(column) if len(column) > 1 else 0.0
+        std = statistics.pstdev(column)
         if std < sys.float_info.min and any(value != column[0] for value in column):
             # Measuring in units of 2**-1022 makes even the smallest float step a normal number.
             unit = sys.float_info.min
             column = tuple(value / unit for value in column)
-            std = statistics.stdev(column)
+            std = statistics.pstdev(column)
         return statistics.mean(column), std or 1.0, unit
 
     def _transform(self, dataset: list[list[float]]) -> list[list[float]]:

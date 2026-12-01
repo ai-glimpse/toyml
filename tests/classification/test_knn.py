@@ -82,12 +82,11 @@ class TestFit:
         assert model.predict([0.0]) == "near"
         assert model.predict([200.0]) == "far"
 
-    @pytest.mark.parametrize("invalid", [[], [[-1.7e308], [1.7e308]]], ids=["empty", "scaling-overflow"])
-    def test_failed_refit_preserves_predictions(self, invalid: list[list[float]]) -> None:
-        """Keep both old predictions after either input validation or standardization fails."""
+    def test_failed_refit_preserves_predictions(self) -> None:
+        """An empty refit must preserve both old predictions."""
         model = KNN(1).fit([[10.0], [20.0]], ["A", "B"])
         with pytest.raises(ValueError):  # noqa: PT011
-            model.fit(invalid, ["new"] * len(invalid))
+            model.fit([], [])
         assert model.predict([10.0]) == "A"
         assert model.predict([20.0]) == "B"
 
@@ -164,21 +163,24 @@ class TestPredict:
 
 
 class TestStandardizer:
+    def test_population_deviation_handles_opposite_extremes(self) -> None:
+        """The population deviation is 1.7e308, while the sample deviation would overflow."""
+        assert Standardizer().fit_transform([[-1.7e308], [1.7e308]]) == [[-1.0], [1.0]]
+
     @pytest.mark.parametrize("step", [math.ulp(0.0), 2 * math.ulp(0.0)], ids=["rounds-to-zero", "subnormal"])
     def test_tiny_variation_keeps_its_training_scale(self, step: float) -> None:
-        """Four zeros and one step have mean step/5 and sample deviation step/sqrt(5)."""
+        """Four zeros and one step have mean step/5 and population deviation 2*step/5."""
         scaler = Standardizer()
         scores = scaler.fit_transform([[0.0], [0.0], [0.0], [0.0], [step]])
-        root_five = math.sqrt(5)
-        assert [row[0] for row in scores] == pytest.approx([-1 / root_five] * 4 + [4 / root_five])
-        assert scaler.transform([[2 * step]])[0][0] == pytest.approx(9 / root_five)
+        assert [row[0] for row in scores] == pytest.approx([-0.5] * 4 + [2.0])
+        assert scaler.transform([[2 * step]])[0][0] == pytest.approx(4.5)
 
     @pytest.mark.parametrize("magnitude", [1.6e308, 16 * 10**307])
     def test_recovers_finite_scores_when_centering_overflows(self, magnitude: float) -> None:
-        """The last deviation is -1.5 times the magnitude, but its z-score is just -1.5."""
+        """The last deviation overflows, but its population z-score is just -sqrt(3)."""
         rows = [[magnitude], [magnitude], [magnitude], [-magnitude]]
         scores = Standardizer().fit_transform(rows)
-        assert [row[0] for row in scores] == pytest.approx([0.5, 0.5, 0.5, -1.5])
+        assert [row[0] for row in scores] == pytest.approx([1 / math.sqrt(3)] * 3 + [-math.sqrt(3)])
 
     def test_rejects_an_unrepresentable_score_for_integer_features(self) -> None:
         """With unit scale the final score is still too large for a float."""
@@ -193,12 +195,12 @@ class TestStandardizer:
         with pytest.raises(ValueError, match=reason):
             scaler.transform([row])
 
-    def test_uses_training_mean_and_sample_standard_deviation(self) -> None:
+    def test_uses_training_mean_and_population_standard_deviation(self) -> None:
         """Reuse the two training scales, 2 and 10, when transforming a new row."""
         scaler = Standardizer()
-        rows = [[1.0, 10.0], [3.0, 20.0], [5.0, 30.0]]
-        assert scaler.fit_transform(rows) == [[-1.0, -1.0], [0.0, 0.0], [1.0, 1.0]]
-        assert rows == [[1.0, 10.0], [3.0, 20.0], [5.0, 30.0]]
+        rows = [[1.0, 10.0], [5.0, 30.0]]
+        assert scaler.fit_transform(rows) == [[-1.0, -1.0], [1.0, 1.0]]
+        assert rows == [[1.0, 10.0], [5.0, 30.0]]
         assert scaler.transform([[4.0, 15.0]]) == [[0.5, -0.5]]
 
     def test_training_rows_and_outputs_are_independent_of_fitted_statistics(self) -> None:
@@ -208,7 +210,7 @@ class TestStandardizer:
         result = scaler.transform(rows)
         rows[0][0] = 100.0
         result[0][0] = 200.0
-        assert scaler.transform([[0.0]]) == [[-1.0]]
+        assert scaler.transform([[0.0]])[0][0] == pytest.approx(-math.sqrt(1.5))
 
     @pytest.mark.parametrize("samples", [[[2.0]], [[2.0], [2.0]]])
     def test_single_sample_and_constant_feature_use_unit_scale(self, samples: list[list[float]]) -> None:
@@ -221,7 +223,7 @@ class TestStandardizer:
         """Changing feature units scales the mean and standard deviation by the same factor."""
         scale = 10.0**exponent
         result = Standardizer().fit_transform([[0.0], [scale], [2 * scale]])
-        assert [row[0] for row in result] == pytest.approx([-1.0, 0.0, 1.0])
+        assert [row[0] for row in result] == pytest.approx([-math.sqrt(1.5), 0.0, math.sqrt(1.5)])
 
     def test_requires_fit(self) -> None:
         """Require training statistics before transforming even a single value."""
@@ -233,4 +235,4 @@ class TestStandardizer:
         scaler = Standardizer().fit([[0.0], [2.0], [4.0]])
         with pytest.raises(ValueError, match="columns"):
             scaler.fit([[0.0], [0.0, 1.0]])
-        assert scaler.transform([[4.0]]) == [[1.0]]
+        assert scaler.transform([[4.0]])[0][0] == pytest.approx(math.sqrt(1.5))

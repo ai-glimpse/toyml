@@ -16,7 +16,8 @@ and returns the most frequent label among the `k` closest observations.
   features and one hashable label. A successful refit replaces the previous training data.
   A failed refit preserves the previously fitted attributes.
 - With the default `std_transform=True`, training and prediction use the training set's
-  feature means and sample standard deviations. Constant features use a scale of one.
+  feature means and population standard deviations (`ddof=0`, dividing variance by
+  the training sample count). Constant features use a scale of one.
   Select `False` to work in the original feature units.
 - Pass one feature vector to `predict`. Samples whose computed distances round to the same
   float retain training order. For example, with standardization disabled, `[1, 2**-27]`
@@ -36,12 +37,12 @@ print(model.predict([0.1]))
 
 ## Numerical stability
 
-If a varying feature's sample standard deviation rounds to zero or is subnormal,
+If a varying feature's population standard deviation rounds to zero or is subnormal,
 the standardizer divides that column by the smallest positive normal float
 (`2**-1022`) and computes the mean and standard deviation in that unit. It uses the
 same unit for later queries. For the training column `[0, 0, 0, 0, 5e-324]`,
-the four zeros have a standard score of about `-0.4472` and the last value scores
-`1.7889`. A new value of `1e-323` scores about `4.0249`.
+the four zeros have a standard score of `-0.5` and the last value scores
+`2.0`. A new value of `1e-323` scores `4.5`.
 
 If subtracting the mean would overflow, the standardizer divides both operands
 by the scale before subtracting. A standardized
