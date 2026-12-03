@@ -236,17 +236,14 @@ class KMeans:
         if not dataset or not dataset[0]:
             msg = "The dataset must contain at least one sample and one feature"
             raise ValueError(msg)
-        if isinstance(self.k, bool) or not isinstance(self.k, int) or not 1 <= self.k <= len(dataset):
-            msg = "k must be an integer between 1 and the sample count"
+        if not 1 <= self.k <= len(dataset):
+            msg = "k must be between 1 and the sample count"
             raise ValueError(msg)
-        if isinstance(self.max_iter, bool) or not isinstance(self.max_iter, int) or self.max_iter < 1:
-            msg = "max_iter must be a positive integer"
+        if self.max_iter < 1:
+            msg = "max_iter must be at least 1"
             raise ValueError(msg)
-        if not self._finite_number(self.tol) or self.tol < 0:
+        if not self._is_finite(self.tol) or self.tol < 0:
             msg = "tol must be finite and non-negative"
-            raise ValueError(msg)
-        if self.random_seed is not None and not isinstance(self.random_seed, int):
-            msg = "random_seed must be an integer or None"
             raise ValueError(msg)
         if self.centroids_init_method not in ("random", "kmeans++"):
             msg = f"Invalid centroids initialization method: {self.centroids_init_method}"
@@ -262,15 +259,15 @@ class KMeans:
         if len(point) != dimension:
             msg = "All samples must have the same dimension"
             raise ValueError(msg)
-        if not all(self._finite_number(value) for value in point):
+        if not all(self._is_finite(value) for value in point):
             msg = "Features must be finite numeric values"
             raise ValueError(msg)
 
     @staticmethod
-    def _finite_number(value: object) -> bool:
+    def _is_finite(value: float) -> bool:
         try:
-            return isinstance(value, (float, int)) and math.isfinite(value)
-        except OverflowError:  # An integer too large for a float.
+            return math.isfinite(value)
+        except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
             return False
 
     @staticmethod

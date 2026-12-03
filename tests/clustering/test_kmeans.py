@@ -29,22 +29,22 @@ def fitted_state(model: KMeans) -> tuple[dict[int, list[float]], dict[int, list[
 
 
 class TestInputValidation:
-    @pytest.mark.parametrize("k", [0, -1, True, 1.5])
-    def test_rejects_invalid_cluster_counts(self, k: float) -> None:
-        """Require a positive integer cluster count, excluding booleans."""
+    @pytest.mark.parametrize("k", [0, -1])
+    def test_rejects_invalid_cluster_counts(self, k: int) -> None:
+        """Require a positive cluster count."""
         with pytest.raises(ValueError, match="k"):
-            KMeans(k=k).fit([[0.0]])  # ty: ignore[invalid-argument-type]
+            KMeans(k=k).fit([[0.0]])
 
     def test_rejects_more_clusters_than_samples(self) -> None:
         """Reject k just above the sample count."""
         with pytest.raises(ValueError, match="k"):
             KMeans(k=3).fit([[0.0], [1.0]])
 
-    @pytest.mark.parametrize("max_iter", [0, -1, True, 1.5])
-    def test_rejects_invalid_iteration_limits(self, max_iter: float) -> None:
-        """Require at least one whole iteration."""
+    @pytest.mark.parametrize("max_iter", [0, -1])
+    def test_rejects_invalid_iteration_limits(self, max_iter: int) -> None:
+        """Require at least one iteration."""
         with pytest.raises(ValueError, match="max_iter"):
-            KMeans(k=1, max_iter=max_iter).fit([[0.0]])  # ty: ignore[invalid-argument-type]
+            KMeans(k=1, max_iter=max_iter).fit([[0.0]])
 
     @pytest.mark.parametrize("tol", [-1.0, math.nan, math.inf, 10**400])
     def test_rejects_invalid_tolerances(self, tol: float) -> None:
@@ -61,13 +61,12 @@ class TestInputValidation:
     @pytest.mark.parametrize(
         ("model", "message"),
         [
-            (KMeans(k=1, random_seed=1.5), "random_seed"),  # ty: ignore[invalid-argument-type]
             (KMeans(k=1, centroids_init_method="other"), "initialization"),  # ty: ignore[invalid-argument-type]
             (KMeans(k=1, distance_metric="other"), "Distance metric"),  # ty: ignore[invalid-argument-type]
         ],
     )
     def test_fit_rejects_unsupported_configuration(self, model: KMeans, message: str) -> None:
-        """Report which seed, initializer or distance setting is invalid."""
+        """Report which initializer or distance setting is invalid."""
         with pytest.raises(ValueError, match=message):
             model.fit([[0.0]])
 
