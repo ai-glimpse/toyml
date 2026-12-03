@@ -239,14 +239,14 @@ class OneDimensionClassifier(BaseWeakLearner):
     def get_error_rate(self) -> float:
         """Get the error rate of the training dataset."""
         if self.predict_labels_ is None:
-            msg = "The model is not fitted yet!"
+            msg = "The model is not fitted yet"
             raise ValueError(msg)
         return self.error_rate_
 
     def get_predict_labels(self) -> list[int]:
         """Get the prediction labels of the training dataset."""
         if self.predict_labels_ is None:
-            msg = "The model is not fitted yet!"
+            msg = "The model is not fitted yet"
             raise ValueError(msg)
         return self.predict_labels_.copy()
 
