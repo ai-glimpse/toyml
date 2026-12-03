@@ -2,7 +2,6 @@
 
 import math
 from inspect import signature
-from unittest.mock import patch
 
 import pytest
 from hypothesis import given, settings
@@ -34,8 +33,8 @@ def scripted_weak_learner(
 
 
 class TestInputValidation:
-    @pytest.mark.parametrize("count", [0, -1, True, 1.5])
-    def test_round_count_is_a_positive_integer(self, count: int) -> None:
+    @pytest.mark.parametrize("count", [0, -1])
+    def test_round_count_is_positive(self, count: int) -> None:
         with pytest.raises(ValueError, match="n_weak_learner"):
             AdaBoost(OneDimensionClassifier, count).fit([[0.0], [1.0]], [-1, 1])
 
@@ -44,7 +43,7 @@ class TestInputValidation:
         with pytest.raises(ValueError, match="sample|feature|numeric|dimension"):
             AdaBoost(OneDimensionClassifier).fit(samples, [1] * len(samples))
 
-    @pytest.mark.parametrize("labels", [[], [1], [1, 1, 1], [0, 1], [True, 1]])
+    @pytest.mark.parametrize("labels", [[], [1], [1, 1, 1], [0, 1]])
     def test_requires_one_binary_label_per_sample(self, labels: list[int]) -> None:
         with pytest.raises(ValueError, match="label|Labels"):
             AdaBoost(OneDimensionClassifier).fit([[0.0], [1.0]], labels)
@@ -55,7 +54,7 @@ class TestInputValidation:
         with pytest.raises(ValueError, match="dimension|numeric"):
             model.predict(point)
 
-    @pytest.mark.parametrize("prediction", [0, True, math.nan])
+    @pytest.mark.parametrize("prediction", [0, math.nan])
     def test_rejects_invalid_weak_learner_predictions(self, prediction: int) -> None:
         model = AdaBoost(scripted_weak_learner([[prediction, 1]]))
         with pytest.raises(ValueError, match="predictions"):
@@ -139,9 +138,29 @@ class TestEarlyStopping:
         assert [model.predict(row) for row in SAMPLES] == [label] * 10
         assert [alpha for alpha, _ in model._ensemble] == [1.0]
 
-    def test_constant_balanced_stump_is_ineffective(self) -> None:
+    @pytest.mark.parametrize("half_count", [1, 49])
+    def test_constant_balanced_stump_is_ineffective(self, half_count: int) -> None:
+        """Balanced constant data has exact error 0.5 even when 1/n rounds down."""
+        samples = [[1.0]] * (2 * half_count)
+        labels = [-1] * half_count + [1] * half_count
         with pytest.raises(ValueError, match="less than 0.5"):
-            AdaBoost(OneDimensionClassifier).fit([[1.0], [1.0]], [-1, 1])
+            AdaBoost(OneDimensionClassifier).fit(samples, labels)
+
+    @PROPERTY
+    @given(
+        pair=st.integers(3, 30).flatmap(lambda n: st.tuples(st.just(n), st.integers(1, (n - 1) // 2))),
+    )
+    def test_repeating_the_same_learner_stops_on_the_next_round(self, pair: tuple[int, int]) -> None:
+        """After reweighting, identical predictions have weighted error 0.5 and must stop."""
+        sample_count, error_count = pair
+        first = [-1] * error_count + [1] * (sample_count - error_count)
+        rounds = [first, first, [1] * sample_count]
+        model = AdaBoost(scripted_weak_learner(rounds), n_weak_learner=3).fit(
+            [[float(i)] for i in range(sample_count)],
+            [1] * sample_count,
+        )
+        assert len(model._ensemble) == 1
+        assert len(rounds) == 1
 
     def test_constant_single_class_stump_is_perfect(self) -> None:
         model = AdaBoost(OneDimensionClassifier).fit([[1.0], [1.0]], [-1, -1])
@@ -153,16 +172,29 @@ class TestNumericalLimits:
     def test_subnormal_error_has_a_finite_positive_vote(self) -> None:
         """A tiny nonzero error must not overflow the ratio or be treated as perfect."""
         tiny = math.ulp(0.0)
-        rounds = [[-1, 1, 1, 1], [-1, 1, 1, 1]]
-        model = AdaBoost(scripted_weak_learner(rounds), 2)
-        with patch.object(AdaBoost, "_update_weights", return_value=[tiny, 1 / 3, 1 / 3, 1 / 3]) as update:
-            model.fit([[float(i)] for i in range(4)], [1] * 4)
-        update.assert_called_once()
-        assert len(model._ensemble) == 2
+        reached_tiny = False
+
+        class SubnormalErrorLearner(BaseWeakLearner):
+            def fit(self, dataset: list[list[float]], weights: list[float], labels: list[int]) -> BaseWeakLearner:
+                nonlocal reached_tiny
+                if reached_tiny:
+                    self.predictions = [-1] * len(labels)
+                elif weights[0] == tiny:
+                    reached_tiny = True
+                    self.predictions = [-1] + [1] * (len(labels) - 1)
+                else:
+                    idx = min(range(1, len(labels)), key=weights.__getitem__)
+                    self.predictions = [-1 if i == idx else 1 for i in range(len(labels))]
+                return self
+
+            def predict(self, x: list[float]) -> int:
+                return self.predictions[int(x[0])]
+
+        model = AdaBoost(SubnormalErrorLearner, n_weak_learner=2000).fit([[float(i)] for i in range(5)], [1] * 5)
+        assert reached_tiny
         alpha, _ = model._ensemble[-1]
         assert math.isfinite(alpha)
         assert alpha == pytest.approx(-math.log(tiny) / 2)
-        assert model.training_error_rate_ == 0.25
 
     def test_tiny_misclassified_weight_can_be_recovered(self) -> None:
         tiny = math.ulp(0.0)

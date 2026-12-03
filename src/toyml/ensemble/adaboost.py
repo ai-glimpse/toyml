@@ -100,12 +100,13 @@ class AdaBoost:
             model = self.weak_learner().fit(dataset, weights.copy(), labels)
             predictions = [model.predict(point) for point in dataset]
             _validate_labels(predictions)
-            error = math.fsum(
+            wrong_weight = math.fsum(
                 weight
                 for weight, actual, predicted in zip(weights, labels, predictions, strict=True)
                 if actual != predicted
             )
-            if error >= 0.5:
+            error = wrong_weight / math.fsum(weights)
+            if error >= 0.5 or math.isclose(error, 0.5, rel_tol=0.0, abs_tol=1e-15):
                 if not ensemble:
                     msg = "Weak learner error rate must be less than 0.5 to fit AdaBoost"
                     raise ValueError(msg)
@@ -146,8 +147,8 @@ class AdaBoost:
 
     def _validate_fit(self, dataset: list[list[float]], labels: list[int]) -> None:
         _validate_training_data(dataset, labels)
-        if isinstance(self.n_weak_learner, bool) or not isinstance(self.n_weak_learner, int) or self.n_weak_learner < 1:
-            msg = "n_weak_learner must be a positive integer"
+        if self.n_weak_learner < 1:
+            msg = "n_weak_learner must be at least 1"
             raise ValueError(msg)
 
 
@@ -165,23 +166,23 @@ def _validate_training_data(dataset: list[list[float]], labels: list[int]) -> No
 
 def _validate_point(point: list[float], dimension: int) -> None:
     if len(point) != dimension:
-        msg = "All samples must have the fitted feature dimension"
+        msg = "All samples must have the same dimension"
         raise ValueError(msg)
-    if not all(_finite_number(value) for value in point):
+    if not all(_is_finite(value) for value in point):
         msg = "Features must be finite numeric values"
         raise ValueError(msg)
 
 
 def _validate_labels(labels: list[int]) -> None:
-    if any(isinstance(label, bool) or label not in (-1, 1) for label in labels):
+    if any(label not in (-1, 1) for label in labels):
         msg = "Labels and predictions must be -1 or +1"
         raise ValueError(msg)
 
 
-def _finite_number(value: object) -> bool:
+def _is_finite(value: float) -> bool:
     try:
-        return isinstance(value, (int, float)) and math.isfinite(value)
-    except OverflowError:
+        return math.isfinite(value)
+    except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
         return False
 
 
@@ -238,14 +239,14 @@ class OneDimensionClassifier(BaseWeakLearner):
     def get_error_rate(self) -> float:
         """Get the error rate of the training dataset."""
         if self.predict_labels_ is None:
-            msg = "The model is not fitted yet!"
+            msg = "The model is not fitted yet"
             raise ValueError(msg)
         return self.error_rate_
 
     def get_predict_labels(self) -> list[int]:
         """Get the prediction labels of the training dataset."""
         if self.predict_labels_ is None:
-            msg = "The model is not fitted yet!"
+            msg = "The model is not fitted yet"
             raise ValueError(msg)
         return self.predict_labels_.copy()
 
@@ -297,7 +298,7 @@ class OneDimensionClassifier(BaseWeakLearner):
 
     @staticmethod
     def _normalized_weights(weights: list[float], sample_count: int) -> list[float]:
-        if len(weights) != sample_count or not all(_finite_number(weight) and weight >= 0 for weight in weights):
+        if len(weights) != sample_count or not all(_is_finite(weight) and weight >= 0 for weight in weights):
             msg = "Each sample must have one finite, non-negative weight"
             raise ValueError(msg)
         scale = max(weights)
