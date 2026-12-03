@@ -9,7 +9,7 @@ and returns the most frequent label among the `k` closest observations.
 
 ## Inputs and limitations
 
-- Each `fit` validates `k`, `std_transform`, and `distance_metric` together with the training data.
+- Each `fit` validates `k` and `distance_metric` together with the training data.
   After changing any of them, fit the same classifier again before calling `predict`.
   The keyword-only `distance_metric` currently supports `"euclidean"` (the default).
 - Fit on at least `k` samples. Each row must have the same positive number of finite numeric

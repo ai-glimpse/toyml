@@ -57,7 +57,6 @@ class KNN:
         Raises:
             ValueError: If the neighbor count, distance metric, samples, or labels are
                 invalid, or standardization exceeds the floating-point range.
-            TypeError: If `std_transform` is not a boolean.
         """
         n_samples = len(dataset)
         self._validate_hyperparameters(n_samples)
@@ -121,12 +120,9 @@ class KNN:
             return math.inf
 
     def _validate_hyperparameters(self, n_samples: int) -> None:
-        if isinstance(self.k, bool) or not isinstance(self.k, int) or not 1 <= self.k <= n_samples:
-            msg = "k must be an integer between 1 and the training sample count"
+        if not 1 <= self.k <= n_samples:
+            msg = "k must be between 1 and the training sample count"
             raise ValueError(msg)
-        if not isinstance(self.std_transform, bool):
-            msg = "std_transform must be a boolean"
-            raise TypeError(msg)
         if self.distance_metric != "euclidean":
             msg = f"Unsupported distance metric: {self.distance_metric}"
             raise ValueError(msg)
@@ -157,8 +153,8 @@ class KNN:
             msg = f"Expected {dimension} features per sample, got {len(point)}"
             raise ValueError(msg)
         try:
-            finite = all(isinstance(value, (int, float)) and math.isfinite(value) for value in point)
-        except OverflowError:
+            finite = all(math.isfinite(value) for value in point)
+        except TypeError, OverflowError:
             finite = False
         if not finite:
             msg = "Features must be finite numeric values"
@@ -271,8 +267,8 @@ class Standardizer:
             msg = "Feature dimension does not match the training data"
             raise ValueError(msg)
         try:
-            finite = all(isinstance(value, (int, float)) and math.isfinite(value) for row in dataset for value in row)
-        except OverflowError:
+            finite = all(math.isfinite(value) for row in dataset for value in row)
+        except TypeError, OverflowError:
             finite = False
         if not finite:
             msg = "Features must be finite numeric values"
