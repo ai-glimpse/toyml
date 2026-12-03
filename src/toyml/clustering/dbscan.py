@@ -125,11 +125,3 @@ class DBSCAN:
     def _range_query(self, data: list[list[float]], point_index: int) -> list[int]:
         point = data[point_index]
         return [j for j, other in enumerate(data) if math.dist(point, other) <= self.eps]
-
-
-if __name__ == "__main__":
-    dataset: list[list[float]] = [[1.0, 2], [2, 2], [2, 3], [8, 7], [8, 8], [25, 80]]
-    dbscan = DBSCAN(eps=3, min_samples=2).fit(dataset)
-    for i, cluster in enumerate(dbscan.clusters_):
-        print(f"cluster {i}: {[dataset[i] for i in cluster]}")
-    print("noise: ", [dataset[i] for i in dbscan.noises_])
