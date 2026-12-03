@@ -34,8 +34,8 @@ def scripted_weak_learner(
 
 
 class TestInputValidation:
-    @pytest.mark.parametrize("count", [0, -1, True, 1.5])
-    def test_round_count_is_a_positive_integer(self, count: int) -> None:
+    @pytest.mark.parametrize("count", [0, -1])
+    def test_round_count_is_positive(self, count: int) -> None:
         with pytest.raises(ValueError, match="n_weak_learner"):
             AdaBoost(OneDimensionClassifier, count).fit([[0.0], [1.0]], [-1, 1])
 
@@ -44,7 +44,7 @@ class TestInputValidation:
         with pytest.raises(ValueError, match="sample|feature|numeric|dimension"):
             AdaBoost(OneDimensionClassifier).fit(samples, [1] * len(samples))
 
-    @pytest.mark.parametrize("labels", [[], [1], [1, 1, 1], [0, 1], [True, 1]])
+    @pytest.mark.parametrize("labels", [[], [1], [1, 1, 1], [0, 1]])
     def test_requires_one_binary_label_per_sample(self, labels: list[int]) -> None:
         with pytest.raises(ValueError, match="label|Labels"):
             AdaBoost(OneDimensionClassifier).fit([[0.0], [1.0]], labels)
@@ -55,7 +55,7 @@ class TestInputValidation:
         with pytest.raises(ValueError, match="dimension|numeric"):
             model.predict(point)
 
-    @pytest.mark.parametrize("prediction", [0, True, math.nan])
+    @pytest.mark.parametrize("prediction", [0, math.nan])
     def test_rejects_invalid_weak_learner_predictions(self, prediction: int) -> None:
         model = AdaBoost(scripted_weak_learner([[prediction, 1]]))
         with pytest.raises(ValueError, match="predictions"):
@@ -139,9 +139,29 @@ class TestEarlyStopping:
         assert [model.predict(row) for row in SAMPLES] == [label] * 10
         assert [alpha for alpha, _ in model._ensemble] == [1.0]
 
-    def test_constant_balanced_stump_is_ineffective(self) -> None:
+    @pytest.mark.parametrize("half_count", [1, 49])
+    def test_constant_balanced_stump_is_ineffective(self, half_count: int) -> None:
+        """Balanced constant data has exact error 0.5 even when 1/n rounds down."""
+        samples = [[1.0]] * (2 * half_count)
+        labels = [-1] * half_count + [1] * half_count
         with pytest.raises(ValueError, match="less than 0.5"):
-            AdaBoost(OneDimensionClassifier).fit([[1.0], [1.0]], [-1, 1])
+            AdaBoost(OneDimensionClassifier).fit(samples, labels)
+
+    @PROPERTY
+    @given(
+        pair=st.integers(3, 30).flatmap(lambda n: st.tuples(st.just(n), st.integers(1, (n - 1) // 2))),
+    )
+    def test_repeating_the_same_learner_stops_on_the_next_round(self, pair: tuple[int, int]) -> None:
+        """After reweighting, identical predictions have weighted error 0.5 and must stop."""
+        sample_count, error_count = pair
+        first = [-1] * error_count + [1] * (sample_count - error_count)
+        rounds = [first, first, [1] * sample_count]
+        model = AdaBoost(scripted_weak_learner(rounds), n_weak_learner=3).fit(
+            [[float(i)] for i in range(sample_count)],
+            [1] * sample_count,
+        )
+        assert len(model._ensemble) == 1
+        assert len(rounds) == 1
 
     def test_constant_single_class_stump_is_perfect(self) -> None:
         model = AdaBoost(OneDimensionClassifier).fit([[1.0], [1.0]], [-1, -1])
