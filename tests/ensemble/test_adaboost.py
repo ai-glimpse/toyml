@@ -193,3 +193,111 @@ class TestOneDimensionClassifier:
             model.get_error_rate()
         with pytest.raises(ValueError, match="not fitted"):
             model.get_predict_labels()
+
+    @pytest.mark.parametrize(
+        ("points", "labels"),
+        [([0.1, 0.2], [-1, 1]), ([0.0, 1e9], [1, -1]), ([0.1, 0.1, 0.2], [-1, -1, 1])],
+    )
+    def test_thresholds_follow_observed_values(self, points: list[float], labels: list[int]) -> None:
+        model = OneDimensionClassifier().fit([[x] for x in points], [1.0] * len(points), labels)
+        assert model.get_predict_labels() == labels
+        assert model.get_error_rate() == 0
+        assert len(model._get_candidate_cuts(points)) == len(set(points))
+
+    @pytest.mark.parametrize(
+        ("points", "labels", "weights", "prediction", "error"),
+        [
+            ([1.0], [-1], [1.0], -1, 0.0),
+            ([1.0, 1.0], [-1, 1], [0.8, 0.2], -1, 0.2),
+            ([1.0, 1.0], [-1, 1], [1.0, 1.0], 1, 0.5),
+            ([0.0, 1.0], [-1, -1], [1.0, 1.0], -1, 0.0),
+        ],
+    )
+    def test_constant_predictor_covers_degenerate_data(
+        self, points: list[float], labels: list[int], weights: list[float], prediction: int, error: float
+    ) -> None:
+        model = OneDimensionClassifier().fit([[x] for x in points], weights, labels)
+        assert model.get_error_rate() == pytest.approx(error)
+        assert [model.predict([x]) for x in (-1e308, 0.0, 1e308)] == [prediction] * 3
+
+    def test_weights_change_the_best_split(self) -> None:
+        samples = [[0.0], [1.0], [2.0]]
+        labels = [1, -1, 1]
+        first = OneDimensionClassifier().fit(samples, [0.1, 0.6, 0.3], labels)
+        second = OneDimensionClassifier().fit(samples, [0.3, 0.6, 0.1], labels)
+        assert first.get_predict_labels() == [-1, -1, 1]
+        assert second.get_predict_labels() == [1, -1, -1]
+        assert first.get_error_rate() == second.get_error_rate() == pytest.approx(0.1)
+
+    def test_ties_choose_lowest_internal_cut_then_positive_left(self) -> None:
+        model = OneDimensionClassifier()
+        mode, cut, error = model.get_best_cut([[0.0], [1.0], [2.0]], [1.0] * 3, [1, -1, 1])
+        assert mode == model.SignMode.POS_NEG
+        assert cut == 0.5
+        assert error == pytest.approx(1 / 3)
+
+    @pytest.mark.parametrize(
+        "points",
+        [
+            [-1.7e308, 1.7e308],
+            [1.6e308, 1.7e308],
+            [1.0, math.nextafter(1.0, math.inf)],
+            [-math.ulp(0.0), 0.0],
+            [0.0, math.ulp(0.0)],
+        ],
+    )
+    def test_midpoint_rounding_preserves_the_partition(self, points: list[float]) -> None:
+        model = OneDimensionClassifier().fit([[x] for x in points], [1.0, 1.0], [-1, 1])
+        assert model.get_predict_labels() == [-1, 1]
+        assert model.get_error_rate() == 0
+
+    @PROPERTY
+    @given(
+        rows=st.lists(
+            st.tuples(st.integers(-5, 5), st.sampled_from([-1, 1]), st.integers(0, 10)), min_size=1, max_size=10
+        ),
+        scale=st.sampled_from([1e-200, 1.0, 1e200]),
+    )
+    def test_error_is_minimal_over_all_legal_partitions(self, rows: list[tuple[int, int, int]], scale: float) -> None:
+        """Enumerate partitions at observed endpoints independently of production midpoints."""
+        samples = [[float(x)] for x, _, _ in rows]
+        labels = [label for _, label, _ in rows]
+        weights = [weight + 1 for _, _, weight in rows]
+        expected = min(
+            sum(
+                weight
+                for (x, label, _), weight in zip(rows, weights, strict=True)
+                if (left if x <= cut else -left) != label
+            )
+            / sum(weights)
+            for cut in {x for x, _, _ in rows}
+            for left in (-1, 1)
+        )
+        model = OneDimensionClassifier().fit(samples, [weight * scale for weight in weights], labels)
+        assert model.get_error_rate() == pytest.approx(expected)
+        assert model.get_predict_labels() == [model.predict(point) for point in samples]
+
+    @pytest.mark.parametrize("weights", [[], [1.0], [-1.0, 2.0], [math.nan, 1.0], [math.inf, 1.0], [0.0, 0.0]])
+    def test_invalid_weights_preserve_previous_fit(self, weights: list[float]) -> None:
+        model = OneDimensionClassifier().fit([[0.0], [1.0]], [1.0, 1.0], [-1, 1])
+        with pytest.raises(ValueError, match="weight|Weights"):
+            model.fit([[0.0], [1.0]], weights, [1, -1])
+        assert model.get_predict_labels() == [-1, 1]
+        assert model.get_error_rate() == 0
+        assert model.predict([1.0]) == 1
+
+    @pytest.mark.parametrize("weights", [[0.0, 1.0], [1e308, 1e308]])
+    def test_zero_weights_and_overflowing_raw_total_are_supported(self, weights: list[float]) -> None:
+        model = OneDimensionClassifier().fit([[0.0], [1.0]], weights, [-1, 1])
+        assert model.get_error_rate() == 0
+
+    @pytest.mark.parametrize("point", [[], [math.nan]])
+    def test_invalid_queries_fail_explicitly(self, point: list[float]) -> None:
+        model = OneDimensionClassifier().fit([[0.0]], [1.0], [1])
+        with pytest.raises(ValueError, match="feature|numeric"):
+            model.predict(point)
+
+    def test_only_first_feature_controls_prediction(self) -> None:
+        model = OneDimensionClassifier().fit([[0.0, 100.0], [1.0, -100.0]], [1.0, 1.0], [-1, 1])
+        assert model.predict([0.0, -1000.0]) == -1
+        assert model.predict([1.0]) == 1

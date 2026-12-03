@@ -10,7 +10,12 @@ as a simple weak learner.
 ## Inputs and limitations
 
 - Pass non-empty numeric feature lists and one binary label (`-1` or `1`) per observation.
-- `OneDimensionClassifier` uses only the first feature; use one-dimensional samples for this learner.
+- `OneDimensionClassifier` uses only the first feature. It searches thresholds between
+  sorted distinct observations and considers both constant predictions. Threshold equality
+  goes left. Equal errors prefer the lowest internal threshold, then the constant predictor;
+  at a given threshold, positive-left precedes negative-left.
+- Stump weights must be finite and non-negative with positive total mass; they are
+  normalized internally. Constant features, repeated coordinates and single samples are supported.
 - Choose a positive `n_weak_learner`. Custom learners need a no-argument constructor, `fit(dataset, weights, labels)` and
   `predict(sample)`. AdaBoost computes weighted errors from their predictions.
 - A weak learner with zero weighted training error is retained with a finite vote weight

@@ -2,6 +2,7 @@ import abc
 import math
 from dataclasses import dataclass, field
 from enum import Enum
+from itertools import pairwise
 
 
 class BaseWeakLearner(abc.ABC):
@@ -197,30 +198,32 @@ class OneDimensionClassifier(BaseWeakLearner):
         weights: list[float],
         labels: list[int],
     ) -> OneDimensionClassifier:
-        """Fit the one-dimension classifier."""
-        # search for the best cut point
-        sign_mode, best_cut, best_error_rate = self.get_best_cut(dataset, weights, labels)
-        self.error_rate_ = best_error_rate
-        self._best_cut = best_cut
-        self._sign_mode = sign_mode
-        # get labels
-        self.predict_labels_ = [0] * len(labels)
-        for i, x in enumerate(dataset):
-            self.predict_labels_[i] = self.predict(x)
+        """Minimize weighted binary error using only the first feature.
+
+        Weights must be finite, non-negative and have positive total mass; they
+        are normalized internally. Failed fits preserve the previous result.
+        """
+        sign_mode, cut, error = self.get_best_cut(dataset, weights, labels)
+        predictions = [self._classify(point[0], cut, sign_mode) for point in dataset]
+        self._sign_mode, self._best_cut = sign_mode, cut
+        self.error_rate_, self.predict_labels_ = error, predictions
         return self
 
     def predict(self, x: list[float]) -> int:
-        """Predict the label of the input sample."""
+        """Classify by the first feature; equality with the threshold goes left."""
         if self._best_cut is None:
-            msg = "The model is not fitted yet!"
+            msg = "The model is not fitted yet"
             raise ValueError(msg)
-        if self._sign_mode == "POS_NEG":
-            if x[0] <= self._best_cut:
-                return 1
-            return -1
-        if x[0] <= self._best_cut:
-            return -1
-        return 1
+        if not x:
+            msg = "A sample must have at least one feature"
+            raise ValueError(msg)
+        _validate_point(x, len(x))
+        return self._classify(x[0], self._best_cut, self._sign_mode)
+
+    @staticmethod
+    def _classify(value: float, cut: float, sign_mode: SignMode) -> int:
+        left_label = 1 if sign_mode == OneDimensionClassifier.SignMode.POS_NEG else -1
+        return left_label if value <= cut else -left_label
 
     def get_error_rate(self) -> float:
         """Get the error rate of the training dataset."""
@@ -238,10 +241,13 @@ class OneDimensionClassifier(BaseWeakLearner):
 
     @staticmethod
     def _get_candidate_cuts(points: list[float]) -> list[float]:
-        """Get the candidate cuts of the training dataset."""
-        min_x_int = math.floor(min(points))
-        max_x_int = math.ceil(max(points))
-        return [i + 0.5 for i in range(min_x_int, max_x_int)]
+        """Split adjacent distinct values, then consider both constant predictions."""
+        cuts = []
+        for left, right in pairwise(sorted(set(points))):
+            midpoint = left / 2 + right / 2
+            # Rounding must not move the right observation onto the left side.
+            cuts.append(midpoint if left <= midpoint < right else left)
+        return [*cuts, math.inf]
 
     def get_best_cut(
         self,
@@ -249,22 +255,21 @@ class OneDimensionClassifier(BaseWeakLearner):
         weights: list[float],
         labels: list[int],
     ) -> tuple[SignMode, float, float]:
-        """Get the best cut of the training dataset."""
-        points = [x[0] for x in dataset]
-        candidate_cuts = self._get_candidate_cuts(points)
-        # (func_mode, cut, error_rate)
-        candidate_cuts_result = []
-        for cut in candidate_cuts:
-            pos_neg_error_rate = self._get_cut_error_rate(cut, points, weights, labels, self.SignMode.POS_NEG)
-            neg_pos_error_rate = self._get_cut_error_rate(cut, points, weights, labels, self.SignMode.NEG_POS)
-            candidate_cuts_result.extend(
-                [(self.SignMode.POS_NEG, cut, pos_neg_error_rate), (self.SignMode.NEG_POS, cut, neg_pos_error_rate)],
-            )
+        """Return direction, threshold and minimum normalized weighted error.
 
-        # sorted by error rate
-        best_cut_result = sorted(candidate_cuts_result, key=lambda x: x[2])[0]
-        sign_mode, best_cut, best_error_rate = best_cut_result
-        return sign_mode, best_cut, best_error_rate
+        Ties choose the first candidate: increasing internal thresholds, then
+        the constant threshold; POS_NEG precedes NEG_POS at each threshold.
+        """
+        _validate_training_data(dataset, labels)
+        weights = self._normalized_weights(weights, len(labels))
+        points = [point[0] for point in dataset]
+        # shortcut: enumerate O(n²) predictions; use a sorted weight scan for large datasets.
+        candidates = (
+            (mode, cut, self._get_cut_error_rate(cut, points, weights, labels, mode))
+            for cut in self._get_candidate_cuts(points)
+            for mode in self.SignMode
+        )
+        return min(candidates, key=lambda candidate: candidate[2])
 
     def _get_cut_error_rate(
         self,
@@ -274,20 +279,24 @@ class OneDimensionClassifier(BaseWeakLearner):
         labels: list[int],
         sign_mode: SignMode,
     ) -> float:
-        """Get the error rate of the training dataset."""
-        if sign_mode == self.SignMode.POS_NEG:
-            error_rate = sum(
-                weights[i]
-                for i, x in enumerate(points)
-                if (x <= cut and labels[i] != 1) or (x > cut and labels[i] != -1)
-            )
-        else:
-            error_rate = sum(
-                weights[i]
-                for i, x in enumerate(points)
-                if (x <= cut and labels[i] != -1) or (x > cut and labels[i] != 1)
-            )
-        return error_rate
+        return math.fsum(
+            weight
+            for value, weight, label in zip(points, weights, labels, strict=True)
+            if self._classify(value, cut, sign_mode) != label
+        )
+
+    @staticmethod
+    def _normalized_weights(weights: list[float], sample_count: int) -> list[float]:
+        if len(weights) != sample_count or not all(_finite_number(weight) and weight >= 0 for weight in weights):
+            msg = "Each sample must have one finite, non-negative weight"
+            raise ValueError(msg)
+        scale = max(weights)
+        if scale == 0:
+            msg = "Weights must have positive total mass"
+            raise ValueError(msg)
+        scaled = [weight / scale for weight in weights]
+        total = math.fsum(scaled)
+        return [weight / total for weight in scaled]
 
 
 if __name__ == "__main__":
