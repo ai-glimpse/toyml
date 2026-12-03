@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv_build>=0.13.7,<0.14"]
+requires = ["uv_build>=0.13.12,<0.14"]
 build-backend = "uv_build"
 
 [project]
@@ -35,8 +35,8 @@ Documentation = "https://ai-glimpse.github.io/toyml/"
 "Release Notes" = "https://github.com/ai-glimpse/toyml/releases"
 
 [dependency-groups]
-dev = ["prek>=0.5.10", { include-group = "lint" }, { include-group = "test" }]
-lint = ["ruff>=0.17.3", "ty>=0.0.96"]
+dev = ["prek>=0.6.0", { include-group = "lint" }, { include-group = "test" }]
+lint = ["ruff>=0.17.6", "ty>=1.1.0"]
 test = [
     "hypothesis>=6.112.0",
     "matplotlib>=3.9",
@@ -47,10 +47,10 @@ test = [
     "scikit-learn>=1.5",
     "scipy>=1.14",
 ]
-docs = ["zensical>=0.0.74", "mkdocstrings-python>=2.0.10", "pymdown-extensions>=12.3"]
+docs = ["zensical>=0.1.5", "mkdocstrings-python>=2.0.11", "pymdown-extensions>=13.1.2"]
 
 [tool.uv]
-required-version = "==0.13.7"
+required-version = "==0.13.12"
 
 [tool.uv.build-backend]
 source-include = ["tests/**", "examples/**", "scripts/**"]
@@ -62,7 +62,7 @@ include = ["src", "tests", "examples", "scripts"]
 dynamic-function-decorator-return = "error"
 missing-type-argument = "error"
 possibly-unresolved-reference = "warn"
-unsound-return-statement = "error"
+unsound-return = "error"
 unused-ignore-comment = "warn"
 
 [tool.pytest.ini_options]
