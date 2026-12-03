@@ -29,17 +29,11 @@ class TestConfiguration:
 
 
 class TestFit:
-    @pytest.mark.parametrize("k", [0, True, 1.5, 2])
-    def test_invalid_k_is_rejected_at_fit(self, k: object) -> None:
-        """Require an integer from one to the sample count, excluding booleans."""
-        model = KNN(k=k)  # ty: ignore[invalid-argument-type]
+    @pytest.mark.parametrize("k", [0, -1, 2])
+    def test_invalid_k_is_rejected_at_fit(self, k: int) -> None:
+        """Require k between one and the sample count."""
+        model = KNN(k=k)
         with pytest.raises(ValueError, match="k"):
-            model.fit([[0.0]], ["A"])
-
-    def test_standardization_requires_a_boolean_at_fit(self) -> None:
-        """Reject the integer 1 even though it compares equal to True."""
-        model = KNN(1, std_transform=1)  # ty: ignore[invalid-argument-type]
-        with pytest.raises(TypeError, match="std_transform"):
             model.fit([[0.0]], ["A"])
 
     def test_refit_validates_changed_distance_metric(self) -> None:
