@@ -2,6 +2,7 @@
 
 import math
 from inspect import signature
+from unittest.mock import patch
 
 import pytest
 from hypothesis import given, settings
@@ -76,10 +77,11 @@ class TestBoostingIteration:
     @given(error=st.floats(min_value=0.001, max_value=0.499, allow_nan=False))
     def test_reweighting_balances_correct_and_incorrect_mass(self, error: float) -> None:
         """The exponential update puts half the mass on each side of the current error."""
-        alpha = 0.5 * math.log((1 - error) / error)
-        updated = AdaBoost._update_weights([error, 1 - error], [1, 1], [-1, 1], alpha)
-        assert updated == pytest.approx([0.5, 0.5])
-        assert updated[0] / updated[1] > error / (1 - error)
+        weights = [error / 4, 3 * error / 4, (1 - error) / 3, 2 * (1 - error) / 3]
+        updated = AdaBoost._update_weights(weights, [1] * 4, [-1, -1, 1, 1], error)
+        assert updated == pytest.approx([1 / 8, 3 / 8, 1 / 6, 1 / 3])
+        assert math.fsum(updated) == pytest.approx(1.0)
+        assert updated[0] / updated[2] > weights[0] / weights[2]
 
     def test_equal_votes_choose_positive_label(self) -> None:
         learner = scripted_weak_learner([[-1], [1]])
@@ -126,6 +128,50 @@ class TestEarlyStopping:
         assert len(rounds) == 1
         assert model.predict_labels_ == [1] * 4
         assert model.training_error_rate_ == 0
+
+    @pytest.mark.parametrize("label", [-1, 1])
+    def test_later_perfect_learner_dominates_a_stronger_previous_vote(self, label: int) -> None:
+        """An earlier error of 0.1 gives alpha > 1, which must not outvote perfection."""
+        rounds = [[-label] + [label] * 9, [label] * 10]
+        model = AdaBoost(scripted_weak_learner(rounds)).fit(SAMPLES, [label] * 10)
+        assert model.predict_labels_ == [label] * 10
+        assert model.training_error_rate_ == 0
+        assert [model.predict(row) for row in SAMPLES] == [label] * 10
+        assert [alpha for alpha, _ in model._ensemble] == [1.0]
+
+    def test_constant_balanced_stump_is_ineffective(self) -> None:
+        with pytest.raises(ValueError, match="less than 0.5"):
+            AdaBoost(OneDimensionClassifier).fit([[1.0], [1.0]], [-1, 1])
+
+    def test_constant_single_class_stump_is_perfect(self) -> None:
+        model = AdaBoost(OneDimensionClassifier).fit([[1.0], [1.0]], [-1, -1])
+        assert model.predict([-100.0]) == model.predict([100.0]) == -1
+        assert model.training_error_rate_ == 0
+
+
+class TestNumericalLimits:
+    def test_subnormal_error_has_a_finite_positive_vote(self) -> None:
+        """A tiny nonzero error must not overflow the ratio or be treated as perfect."""
+        tiny = math.ulp(0.0)
+        rounds = [[-1, 1, 1, 1], [-1, 1, 1, 1]]
+        model = AdaBoost(scripted_weak_learner(rounds), 2)
+        with patch.object(AdaBoost, "_update_weights", return_value=[tiny, 1 / 3, 1 / 3, 1 / 3]) as update:
+            model.fit([[float(i)] for i in range(4)], [1] * 4)
+        update.assert_called_once()
+        assert len(model._ensemble) == 2
+        alpha, _ = model._ensemble[-1]
+        assert math.isfinite(alpha)
+        assert alpha == pytest.approx(-math.log(tiny) / 2)
+        assert model.training_error_rate_ == 0.25
+
+    def test_tiny_misclassified_weight_can_be_recovered(self) -> None:
+        tiny = math.ulp(0.0)
+        updated = AdaBoost._update_weights([tiny, 1.0], [1, 1], [-1, 1], tiny)
+        assert updated == pytest.approx([0.5, 0.5])
+
+    def test_underflow_does_not_silently_remove_a_training_sample(self) -> None:
+        with pytest.raises(ValueError, match="underflow"):
+            AdaBoost._update_weights([math.ulp(0.0), math.ulp(0.0), 1.0], [1] * 3, [1, -1, 1], math.ulp(0.0))
 
 
 class TestModelLifecycle:

@@ -69,7 +69,7 @@ class AdaBoost:
 
         Raises:
             ValueError: If inputs or predictions are invalid, or the first learner
-                has weighted error at least 0.5.
+                has weighted error at least 0.5, or sample weights underflow.
         """
         self._validate_fit(dataset, labels)
         ensemble = self._boost(dataset, labels)
@@ -100,7 +100,7 @@ class AdaBoost:
             model = self.weak_learner().fit(dataset, weights.copy(), labels)
             predictions = [model.predict(point) for point in dataset]
             _validate_labels(predictions)
-            error = sum(
+            error = math.fsum(
                 weight
                 for weight, actual, predicted in zip(weights, labels, predictions, strict=True)
                 if actual != predicted
@@ -111,27 +111,37 @@ class AdaBoost:
                     raise ValueError(msg)
                 break
             if error == 0:
-                ensemble.append((1.0, model))
-                break
-            alpha = 0.5 * math.log((1 - error) / error)
+                # A perfect learner's limiting vote dominates every earlier learner.
+                return [(1.0, model)]
+            alpha = 0.5 * (math.log1p(-error) - math.log(error))
             ensemble.append((alpha, model))
-            weights = self._update_weights(weights, labels, predictions, alpha)
+            if len(ensemble) < self.n_weak_learner:
+                weights = self._update_weights(weights, labels, predictions, error)
         return ensemble
 
     @staticmethod
-    def _update_weights(weights: list[float], labels: list[int], predictions: list[int], alpha: float) -> list[float]:
+    def _update_weights(weights: list[float], labels: list[int], predictions: list[int], error: float) -> list[float]:
+        """Apply the normalized exponential update: half the mass on each error group.
+
+        Substituting alpha = log((1-error)/error)/2 gives these two factors,
+        avoiding exponentials and their rounding near a repeated learner's error of 0.5.
+        """
         updated = [
-            weight * math.exp(-alpha * actual * predicted)
+            weight / (2 * error if actual != predicted else 2 * (1 - error))
             for weight, actual, predicted in zip(weights, labels, predictions, strict=True)
         ]
-        total = sum(updated)
-        return [weight / total for weight in updated]
+        total = math.fsum(updated)
+        normalized = [weight / total for weight in updated]
+        if any(weight == 0 for weight in normalized):
+            msg = "Sample weights underflowed; reduce n_weak_learner"
+            raise ValueError(msg)
+        return normalized
 
     @staticmethod
     def _vote(point: list[float], ensemble: _Ensemble) -> int:
         predictions = [model.predict(point) for _, model in ensemble]
         _validate_labels(predictions)
-        score = sum(alpha * predicted for (alpha, _), predicted in zip(ensemble, predictions, strict=True))
+        score = math.fsum(alpha * predicted for (alpha, _), predicted in zip(ensemble, predictions, strict=True))
         return 1 if score >= 0 else -1
 
     def _validate_fit(self, dataset: list[list[float]], labels: list[int]) -> None:
