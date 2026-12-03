@@ -2,7 +2,6 @@
 
 import math
 from inspect import signature
-from unittest.mock import patch
 
 import pytest
 from hypothesis import given, settings
@@ -173,16 +172,29 @@ class TestNumericalLimits:
     def test_subnormal_error_has_a_finite_positive_vote(self) -> None:
         """A tiny nonzero error must not overflow the ratio or be treated as perfect."""
         tiny = math.ulp(0.0)
-        rounds = [[-1, 1, 1, 1], [-1, 1, 1, 1]]
-        model = AdaBoost(scripted_weak_learner(rounds), 2)
-        with patch.object(AdaBoost, "_update_weights", return_value=[tiny, 1 / 3, 1 / 3, 1 / 3]) as update:
-            model.fit([[float(i)] for i in range(4)], [1] * 4)
-        update.assert_called_once()
-        assert len(model._ensemble) == 2
+        reached_tiny = False
+
+        class SubnormalErrorLearner(BaseWeakLearner):
+            def fit(self, dataset: list[list[float]], weights: list[float], labels: list[int]) -> BaseWeakLearner:
+                nonlocal reached_tiny
+                if reached_tiny:
+                    self.predictions = [-1] * len(labels)
+                elif weights[0] == tiny:
+                    reached_tiny = True
+                    self.predictions = [-1] + [1] * (len(labels) - 1)
+                else:
+                    idx = min(range(1, len(labels)), key=weights.__getitem__)
+                    self.predictions = [-1 if i == idx else 1 for i in range(len(labels))]
+                return self
+
+            def predict(self, x: list[float]) -> int:
+                return self.predictions[int(x[0])]
+
+        model = AdaBoost(SubnormalErrorLearner, n_weak_learner=2000).fit([[float(i)] for i in range(5)], [1] * 5)
+        assert reached_tiny
         alpha, _ = model._ensemble[-1]
         assert math.isfinite(alpha)
         assert alpha == pytest.approx(-math.log(tiny) / 2)
-        assert model.training_error_rate_ == 0.25
 
     def test_tiny_misclassified_weight_can_be_recovered(self) -> None:
         tiny = math.ulp(0.0)
