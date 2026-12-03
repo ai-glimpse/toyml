@@ -2,7 +2,7 @@ import logging
 import math
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import ClassVar
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +23,10 @@ class DBSCAN:
         [0, 0, 0, 1, 1, -1]
 
     Tip: References
-        1. Zhou Zhihua
-        2. Han
-        3. Kassambara
+        1. [Wikipedia: DBSCAN](https://en.wikipedia.org/wiki/DBSCAN)
     """
+
+    _NOISE: ClassVar[int] = -1
 
     eps: float = 0.5
     """The maximum distance between two samples for one to be considered as in the neighborhood of the other.
@@ -58,46 +58,41 @@ class DBSCAN:
         Returns:
             self: The fitted DBSCAN model.
         """
-        dataset = Dataset(data)
-        self.clusters_ = []
-        self.labels_ = [-1] * dataset.n
+        n = len(data)
 
-        # initialize the unvisited set
-        unvisited = set(range(dataset.n))
-        # get core objects
-        self.core_objects_, self.noises_ = dataset.get_core_objects(self.eps, self.min_samples)
+        # 1. Compute neighbors of each point and identify core points
+        neighborhoods = [self._range_query(data, i) for i in range(n)]
+        self.core_objects_ = {i for i, neighbors in enumerate(neighborhoods) if len(neighbors) >= self.min_samples}
 
-        # core objects used for training
-        if len(self.core_objects_) == 0:
+        # 2. Join neighboring core points into clusters
+        labels = [self._NOISE] * n
+        cluster_id = 0
+        for p in range(n):
+            if p in self.core_objects_ and labels[p] == self._NOISE:
+                self._assign_core_cluster(p, cluster_id, neighborhoods, labels)
+                cluster_id += 1
+
+        # 3. Assign non-core points to a neighboring core point's cluster, or leave as noise
+        for p in range(n):
+            if p in self.core_objects_:
+                continue
+            for neighbor in neighborhoods[p]:
+                if neighbor in self.core_objects_:
+                    labels[p] = labels[neighbor]
+                    break
+
+        self.labels_ = labels
+        self.clusters_ = [[] for _ in range(cluster_id)]
+        self.noises_ = []
+        for idx, label in enumerate(self.labels_):
+            if label == self._NOISE:
+                self.noises_.append(idx)
+            else:
+                self.clusters_[label].append(idx)
+
+        if not self.core_objects_:
             logger.warning("No core objects found, all data points are noise. Try to adjust the hyperparameters.")
-            return self
 
-        # set of core objects: unordered
-        core_object_set = self.core_objects_.copy()
-        while core_object_set:
-            unvisited_old = unvisited.copy()
-            core_object = core_object_set.pop()
-            queue: deque[int] = deque()
-            queue.append(core_object)
-            unvisited.remove(core_object)
-
-            while queue:
-                q = queue.popleft()
-                neighbors = dataset.get_neighbors(q, self.eps)
-                if len(neighbors) + 1 >= self.min_samples:
-                    delta = set(neighbors) & unvisited
-                    for point in delta:
-                        queue.append(point)
-                        unvisited.remove(point)
-
-            cluster = unvisited_old - unvisited
-            self.clusters_.append(list(cluster))
-            core_object_set -= cluster
-
-        self.labels_ = [-1] * dataset.n  # -1 means noise
-        for i, cluster_index in enumerate(self.clusters_):
-            for j in cluster_index:
-                self.labels_[j] = i
         return self
 
     def fit_predict(self, data: list[list[float]]) -> list[int]:
@@ -111,78 +106,25 @@ class DBSCAN:
         """
         return self.fit(data).labels_.copy()
 
+    def _assign_core_cluster(
+        self,
+        seed: int,
+        cluster_id: int,
+        neighborhoods: list[list[int]],
+        labels: list[int],
+    ) -> None:
+        labels[seed] = cluster_id
+        queue = deque([seed])
+        while queue:
+            q = queue.popleft()
+            for neighbor in neighborhoods[q]:
+                if neighbor in self.core_objects_ and labels[neighbor] == self._NOISE:
+                    labels[neighbor] = cluster_id
+                    queue.append(neighbor)
 
-@dataclass
-class Dataset:
-    """Dataset for DBSCAN.
-
-    Args:
-        data: The dataset.
-
-    Attributes:
-        data: The dataset.
-        n: The number of data points.
-        distance_matrix_: The distance matrix.
-    """
-
-    data: list[list[float]]
-    n: int = field(init=False)
-    distance_metric: Literal["euclidean"] = "euclidean"
-    """The distance metric to use.(For now we only support euclidean)."""
-    distance_matrix_: list[list[float]] = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.n = len(self.data)
-        self.distance_matrix_ = self._calculate_distance_matrix()
-
-    def _calculate_distance_matrix(self) -> list[list[float]]:
-        dist_mat = [[0.0 for _ in range(self.n)] for _ in range(self.n)]
-        for i in range(self.n):
-            for j in range(i, self.n):
-                dist_mat[i][j] = self._get_distance(self.data[i], self.data[j])
-                dist_mat[j][i] = dist_mat[i][j]
-        return dist_mat
-
-    def get_neighbors(self, i: int, eps: float) -> list[int]:
-        """Get the neighbors of the i-th data point.
-
-        Args:
-            i: The index of the data point.
-            eps: The maximum distance between two samples for one to be considered as in the neighborhood of the other.
-
-        Returns:
-            The indices of the neighbors (Don't include the point itself).
-        """
-        return [j for j in range(self.n) if i != j and self.distance_matrix_[i][j] <= eps]
-
-    def get_core_objects(self, eps: float, min_samples: int) -> tuple[set[int], list[int]]:
-        """Get the core objects and noises of the dataset.
-
-        Args:
-            eps: The maximum distance between two samples for one to be considered as in the neighborhood of the other.
-            min_samples: The number of samples (or total weight) in a neighborhood
-                for a point to be considered as a core point.
-
-        Returns:
-            core_objects: The indices of the core objects.
-            noises: The indices of the noises.
-        """
-        core_objects = set()
-        noises = []
-        for i in range(self.n):
-            neighbors = self.get_neighbors(i, eps)
-            if len(neighbors) + 1 >= min_samples:  # +1 to include the point itself
-                core_objects.add(i)
-            else:
-                noises.append(i)
-        return core_objects, noises
-
-    def _get_distance(self, x: list[float], y: list[float]) -> float:
-        assert len(x) == len(y), f"{x} and {y} have different length!"
-        if self.distance_metric == "euclidean":
-            return math.sqrt(sum(pow(x[i] - y[i], 2) for i in range(len(x))))
-        msg = f"Distance metric {self.distance_metric} not supported!"
-        raise ValueError(msg)
+    def _range_query(self, data: list[list[float]], point_index: int) -> list[int]:
+        point = data[point_index]
+        return [j for j, other in enumerate(data) if math.dist(point, other) <= self.eps]
 
 
 if __name__ == "__main__":

@@ -1,4 +1,3 @@
-import math
 from dataclasses import asdict, fields
 
 import pytest
@@ -7,7 +6,7 @@ from hypothesis import strategies as st
 from sklearn.cluster import DBSCAN as SklearnDBSCAN
 from sklearn.metrics import adjusted_rand_score
 
-from toyml.clustering.dbscan import DBSCAN, Dataset
+from toyml.clustering.dbscan import DBSCAN
 
 TRAINING_DATA = st.lists(st.integers(1, 30), min_size=4, max_size=8, unique=True).map(
     lambda xs: [[float(x), float(x % 5)] for x in xs]
@@ -23,6 +22,7 @@ def dataset() -> list[list[float]]:
 def test_clustering(dataset: list[list[float]]) -> None:
     model = DBSCAN(eps=3, min_samples=2).fit(dataset)
     assert {frozenset(cluster) for cluster in model.clusters_} == {frozenset({0, 1, 2}), frozenset({3, 4})}
+    assert model.core_objects_ == {0, 1, 2, 3, 4}
     assert model.noises_ == [5]
 
 
@@ -32,18 +32,6 @@ def test_cluster_counts(dataset: list[list[float]], eps: float, expected_cluster
     assert len(model.clusters_) == expected_clusters
     if expected_clusters:
         assert set(model.clusters_[0]) == set(range(len(dataset)))
-
-
-def test_distance_matrix(dataset: list[list[float]]) -> None:
-    samples = Dataset(dataset)
-    assert samples.n == 6
-    assert len(samples.distance_matrix_) == 6
-    assert all(len(row) == 6 for row in samples.distance_matrix_)
-    assert samples.distance_matrix_[0][2] == pytest.approx(math.sqrt(2))
-    assert set(samples.get_neighbors(0, 2.0)) == {1, 2}
-    core_objects, non_core_objects = samples.get_core_objects(3, 2)
-    assert core_objects == {0, 1, 2, 3, 4}
-    assert non_core_objects == [5]
 
 
 @pytest.mark.parametrize(("eps", "min_samples"), [(3.0, 2), (100.0, 2), (3.0, 3)])
@@ -58,12 +46,50 @@ def test_fit_predict_matches_sklearn(dataset: list[list[float]], eps: float, min
     assert model.labels_ == labels
 
 
+def test_dbscan_noise_excludes_border_points() -> None:
+    """Border points visited before or after their core points belong to the cluster, not noises_."""
+    model = DBSCAN(eps=0.21, min_samples=4).fit([[0.0], [0.1], [0.2], [0.3], [0.6]])
+    assert model.labels_ == [0, 0, 0, 0, -1]
+    assert model.clusters_ == [[0, 1, 2, 3]]
+    assert model.core_objects_ == {1, 2}
+    assert model.noises_ == [4]
+
+
+def test_shared_border_point_stays_in_first_cluster() -> None:
+    """A border point reachable from two clusters is assigned once and not stolen by the second cluster."""
+    samples = [[-0.6], [-0.6], [-0.6], [0.0], [0.9], [1.8], [2.4], [2.4], [2.4]]
+    model = DBSCAN(eps=1.0, min_samples=4).fit(samples)
+    assert model.clusters_ == [[0, 1, 2, 3, 4], [5, 6, 7, 8]]
+    assert model.core_objects_ == {0, 1, 2, 3, 5, 6, 7, 8}
+    assert model.noises_ == []
+    assert model.labels_ == [0, 0, 0, 0, 0, 1, 1, 1, 1]
+
+
+@PROPERTY
+@given(
+    data=TRAINING_DATA,
+    eps=st.floats(min_value=0.5, max_value=10.0),
+    min_samples=st.integers(min_value=1, max_value=5),
+)
+def test_clusters_noises_and_labels_are_consistent(data: list[list[float]], eps: float, min_samples: int) -> None:
+    model = DBSCAN(eps=eps, min_samples=min_samples).fit(data)
+    assert model.noises_ == [i for i, label in enumerate(model.labels_) if label == -1]
+    clustered = [idx for cluster in model.clusters_ for idx in cluster]
+    assert len(clustered) + len(model.noises_) == len(data)
+    assert set(clustered) | set(model.noises_) == set(range(len(data)))
+    assert set(clustered).isdisjoint(model.noises_)
+    for cluster_id, cluster in enumerate(model.clusters_):
+        assert all(model.labels_[idx] == cluster_id for idx in cluster)
+    assert all(model.labels_[idx] != -1 for idx in model.core_objects_)
+
+
 @given(offset=st.integers(-20, 20), count=st.integers(2, 8))
 def test_refit_to_all_noise_replaces_previous_clusters(offset: int, count: int) -> None:
     model = DBSCAN(eps=0.1, min_samples=2).fit([[0.0], [0.01]])
     samples = [[float(offset + i)] for i in range(count)]
     assert model.fit_predict(samples) == [-1] * count
     assert model.clusters_ == []
+    assert model.core_objects_ == set()
     assert model.noises_ == list(range(count))
 
 
@@ -116,9 +142,3 @@ def test_fit_preserves_input() -> None:
     original = [row.copy() for row in samples]
     DBSCAN(eps=0.2, min_samples=2).fit(samples)
     assert samples == original
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="DBSCAN records non-core border points as noise")
-def test_dbscan_noise_excludes_border_points() -> None:
-    model = DBSCAN(eps=0.21, min_samples=4).fit([[0.0], [0.1], [0.2], [0.3], [0.6]])
-    assert model.noises_ == [i for i, label in enumerate(model.labels_) if label == -1]
