@@ -51,6 +51,8 @@ source-include = ["tests/**", "examples/**", "scripts/**"]
 
 [tool.ty.src]
 include = ["src", "tests", "examples", "scripts"]
+# Standalone PEP 723 scripts use dependencies outside the project environment.
+exclude = ["scripts/generate_cover.py"]
 
 [tool.ty.rules]
 dynamic-function-decorator-return = "error"
