@@ -8,12 +8,13 @@ lengths across trees reduces the influence of a single random partition.
 
 ## Inputs and limitations
 
-- Pass equally sized numeric feature lists with at least two observations and some variation.
-- Choose `n_itree >= 1` and, when supplied, `2 <= max_samples <= len(samples)`.
-- `score` and `predict` accept one sample. Higher scores are more anomalous;
+- Pass equally sized finite numeric feature lists with at least two observations and some variation.
+- Choose `n_itree >= 1` and, when supplied, `max_samples >= 2` (values above `len(samples)` are capped at the dataset size).
+- `score` and `predict` accept one finite sample with the training feature dimension. Higher scores are more anomalous;
   `predict` returns `-1` for outliers and `1` for normal observations.
-- `score_threshold` is a score cutoff, not an expected fraction of outliers.
+- `score_threshold` is a finite score cutoff, not an expected fraction of outliers.
 - Set `random_seed` to an integer for reproducible fits.
+- A failed refit preserves the previous fitted result.
 
 ## Minimal example
 
