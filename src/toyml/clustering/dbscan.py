@@ -4,6 +4,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+from toyml._validation import check_finite_matrix, is_finite
+
 logger = logging.getLogger(__name__)
 
 
@@ -144,47 +146,19 @@ class DBSCAN:
         point = data[point_index]
         return [j for j, other in enumerate(data) if self._distance(point, other) <= self.eps]
 
-    def _distance(self, x: list[float], y: list[float]) -> float:
-        distance = self._euclidean_distance(x, y)
+    @staticmethod
+    def _distance(x: list[float], y: list[float]) -> float:
+        distance = math.dist(x, y)
         if not math.isfinite(distance):
             msg = "Distance exceeds the floating-point range"
             raise ValueError(msg)
         return distance
 
     def _validate_fit(self, data: list[list[float]]) -> None:
-        if not data or not data[0]:
-            msg = "The dataset must contain at least one sample and one feature"
-            raise ValueError(msg)
-        if not self._is_finite(self.eps) or self.eps <= 0:
+        check_finite_matrix(data)
+        if not is_finite(self.eps) or self.eps <= 0:
             msg = "eps must be finite and positive"
             raise ValueError(msg)
         if self.min_samples < 1:
             msg = "min_samples must be at least 1"
             raise ValueError(msg)
-        dimension = len(data[0])
-        for point in data:
-            self._validate_point(point, dimension)
-
-    def _validate_point(self, point: list[float], dimension: int) -> None:
-        if len(point) != dimension:
-            msg = "All samples must have the same dimension"
-            raise ValueError(msg)
-        if not all(self._is_finite(value) for value in point):
-            msg = "Features must be finite numeric values"
-            raise ValueError(msg)
-
-    @staticmethod
-    def _is_finite(value: float) -> bool:
-        try:
-            return math.isfinite(value)
-        except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
-            return False
-
-    @staticmethod
-    def _euclidean_distance(x: list[float], y: list[float]) -> float:
-        """Compute the floating-point Euclidean norm of the coordinate differences."""
-        try:
-            return math.hypot(*(a - b for a, b in zip(x, y, strict=True)))
-        except OverflowError:
-            # A difference between two valid integers can be too large to convert to float.
-            return math.inf

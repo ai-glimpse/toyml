@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from itertools import pairwise
 
+from toyml._validation import check_finite_matrix, check_finite_vector, is_finite
+
 
 class BaseWeakLearner(abc.ABC):
     """A learner that fits weighted samples and predicts binary labels."""
@@ -83,7 +85,7 @@ class AdaBoost:
         if not self._ensemble:
             msg = "The model is not fitted yet"
             raise ValueError(msg)
-        _validate_point(x, self._n_features)
+        check_finite_vector(x, self._n_features)
         return self._vote(x, self._ensemble)
 
     def _boost(self, dataset: list[list[float]], labels: list[int]) -> _Ensemble:
@@ -147,37 +149,17 @@ class AdaBoost:
 
 
 def _validate_training_data(dataset: list[list[float]], labels: list[int]) -> None:
-    if not dataset or not dataset[0]:
-        msg = "The dataset must contain at least one sample and one feature"
+    check_finite_matrix(dataset)
+    if len(labels) != len(dataset):
+        msg = "The number of labels must match the number of samples"
         raise ValueError(msg)
-    if len(dataset) != len(labels):
-        msg = "Each sample must have one label"
-        raise ValueError(msg)
-    for point in dataset:
-        _validate_point(point, len(dataset[0]))
     _validate_labels(labels)
-
-
-def _validate_point(point: list[float], dimension: int) -> None:
-    if len(point) != dimension:
-        msg = "All samples must have the same dimension"
-        raise ValueError(msg)
-    if not all(_is_finite(value) for value in point):
-        msg = "Features must be finite numeric values"
-        raise ValueError(msg)
 
 
 def _validate_labels(labels: list[int]) -> None:
     if any(label not in (-1, 1) for label in labels):
         msg = "Labels and predictions must be -1 or +1"
         raise ValueError(msg)
-
-
-def _is_finite(value: float) -> bool:
-    try:
-        return math.isfinite(value)
-    except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
-        return False
 
 
 @dataclass
@@ -222,7 +204,7 @@ class OneDimensionClassifier(BaseWeakLearner):
         if not x:
             msg = "A sample must have at least one feature"
             raise ValueError(msg)
-        _validate_point(x, len(x))
+        check_finite_vector(x, len(x))
         return self._classify(x[0], self._best_cut, self._sign_mode)
 
     @staticmethod
@@ -292,7 +274,7 @@ class OneDimensionClassifier(BaseWeakLearner):
 
     @staticmethod
     def _normalized_weights(weights: list[float], sample_count: int) -> list[float]:
-        if len(weights) != sample_count or not all(_is_finite(weight) and weight >= 0 for weight in weights):
+        if len(weights) != sample_count or not all(is_finite(weight) and weight >= 0 for weight in weights):
             msg = "Each sample must have one finite, non-negative weight"
             raise ValueError(msg)
         scale = max(weights)

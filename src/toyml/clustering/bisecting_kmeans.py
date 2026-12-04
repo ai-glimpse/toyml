@@ -5,6 +5,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Literal
 
+from toyml._validation import check_finite_matrix, check_finite_vector, is_finite
 from toyml.clustering.kmeans import KMeans
 
 logger = logging.getLogger(__name__)
@@ -184,7 +185,7 @@ class BisectingKMeans:
             msg = "The model is not fitted yet"
             raise ValueError(msg)
         self._validate_distance_metric()
-        self._validate_point(point, len(self.cluster_tree_.centroid))
+        check_finite_vector(point, len(self.cluster_tree_.centroid))
 
         node = self.cluster_tree_
         while not node.is_leaf():
@@ -279,17 +280,13 @@ class BisectingKMeans:
                 labels[index] = cluster_label
         return labels
 
-    @classmethod
-    def _centroid(cls, dataset: list[list[float]], indices: list[int]) -> list[float]:
-        return [cls._mean(column) for column in zip(*(dataset[i] for i in indices), strict=True)]
-
     @staticmethod
-    def _mean(values: tuple[float, ...]) -> float:
-        return float(statistics.mean(values))
+    def _centroid(dataset: list[list[float]], indices: list[int]) -> list[float]:
+        return [float(statistics.mean(column)) for column in zip(*(dataset[i] for i in indices), strict=True)]
 
     def _distance(self, x: list[float], y: list[float]) -> float:
         self._validate_distance_metric()
-        distance = self._euclidean_distance(x, y)
+        distance = math.dist(x, y)
         if not math.isfinite(distance):
             msg = "Distance exceeds the floating-point range"
             raise ValueError(msg)
@@ -301,42 +298,17 @@ class BisectingKMeans:
             raise ValueError(msg)
 
     def _validate_fit(self, dataset: list[list[float]]) -> None:
-        if not dataset or not dataset[0]:
-            msg = "The dataset must contain at least one sample and one feature"
-            raise ValueError(msg)
+        check_finite_matrix(dataset)
         if not 1 <= self.k <= len(dataset):
             msg = "k must be between 1 and the sample count"
             raise ValueError(msg)
         if self.max_iter < 1:
             msg = "max_iter must be at least 1"
             raise ValueError(msg)
-        if not self._is_finite(self.tol) or self.tol < 0:
+        if not is_finite(self.tol) or self.tol < 0:
             msg = "tol must be finite and non-negative"
             raise ValueError(msg)
         if self.centroids_init_method not in ("random", "kmeans++"):
             msg = f"Invalid centroids initialization method: {self.centroids_init_method}"
             raise ValueError(msg)
         self._validate_distance_metric()
-        dimension = len(dataset[0])
-        for point in dataset:
-            self._validate_point(point, dimension)
-
-    def _validate_point(self, point: list[float], dimension: int) -> None:
-        if len(point) != dimension:
-            msg = "All samples must have the same dimension"
-            raise ValueError(msg)
-        if not all(self._is_finite(value) for value in point):
-            msg = "Features must be finite numeric values"
-            raise ValueError(msg)
-
-    @staticmethod
-    def _is_finite(value: float) -> bool:
-        try:
-            return math.isfinite(value)
-        except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
-            return False
-
-    @staticmethod
-    def _euclidean_distance(x: list[float], y: list[float]) -> float:
-        """Compute the floating-point Euclidean norm of the coordinate differences."""
-        return math.hypot(*(a - b for a, b in zip(x, y, strict=True)))

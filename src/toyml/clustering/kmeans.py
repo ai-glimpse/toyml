@@ -5,6 +5,8 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Literal
 
+from toyml._validation import check_finite_matrix, check_finite_vector, is_finite
+
 logger = logging.getLogger(__name__)
 
 
@@ -135,7 +137,7 @@ class KMeans:
         if not self.centroids_:
             msg = "The model is not fitted yet"
             raise ValueError(msg)
-        self._validate_point(point, len(self.centroids_[0]))
+        check_finite_vector(point, len(self.centroids_[0]))
         return self._nearest(point, self.centroids_)
 
     def _lloyd(self, dataset: list[list[float]], centroids: _Centroids) -> tuple[_Centroids, int]:
@@ -200,7 +202,7 @@ class KMeans:
 
     def _centroids(self, dataset: list[list[float]], clusters: _Clusters) -> _Centroids:
         centroids = {
-            label: [self._mean(column) for column in zip(*(dataset[i] for i in members), strict=True)]
+            label: [float(statistics.mean(column)) for column in zip(*(dataset[i] for i in members), strict=True)]
             for label, members in clusters.items()
             if members
         }
@@ -218,7 +220,7 @@ class KMeans:
     def _distance(self, x: list[float], y: list[float]) -> float:
         match self.distance_metric:
             case "euclidean":
-                distance = self._euclidean_distance(x, y)
+                distance = math.dist(x, y)
             case _:
                 msg = f"Distance metric {self.distance_metric} not supported!"
                 raise ValueError(msg)
@@ -228,21 +230,15 @@ class KMeans:
             raise ValueError(msg)
         return distance
 
-    @staticmethod
-    def _mean(values: tuple[float, ...]) -> float:
-        return float(statistics.mean(values))
-
     def _validate_fit(self, dataset: list[list[float]]) -> None:
-        if not dataset or not dataset[0]:
-            msg = "The dataset must contain at least one sample and one feature"
-            raise ValueError(msg)
+        check_finite_matrix(dataset)
         if not 1 <= self.k <= len(dataset):
             msg = "k must be between 1 and the sample count"
             raise ValueError(msg)
         if self.max_iter < 1:
             msg = "max_iter must be at least 1"
             raise ValueError(msg)
-        if not self._is_finite(self.tol) or self.tol < 0:
+        if not is_finite(self.tol) or self.tol < 0:
             msg = "tol must be finite and non-negative"
             raise ValueError(msg)
         if self.centroids_init_method not in ("random", "kmeans++"):
@@ -251,30 +247,3 @@ class KMeans:
         if self.distance_metric != "euclidean":
             msg = f"Distance metric {self.distance_metric} not supported!"
             raise ValueError(msg)
-        dimension = len(dataset[0])
-        for point in dataset:
-            self._validate_point(point, dimension)
-
-    def _validate_point(self, point: list[float], dimension: int) -> None:
-        if len(point) != dimension:
-            msg = "All samples must have the same dimension"
-            raise ValueError(msg)
-        if not all(self._is_finite(value) for value in point):
-            msg = "Features must be finite numeric values"
-            raise ValueError(msg)
-
-    @staticmethod
-    def _is_finite(value: float) -> bool:
-        try:
-            return math.isfinite(value)
-        except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
-            return False
-
-    @staticmethod
-    def _euclidean_distance(x: list[float], y: list[float]) -> float:
-        """Compute the floating-point Euclidean norm of the coordinate differences."""
-        try:
-            return math.hypot(*(a - b for a, b in zip(x, y, strict=True)))
-        except OverflowError:
-            # A difference between two valid integers can be too large to convert to float.
-            return math.inf

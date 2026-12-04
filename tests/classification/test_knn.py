@@ -184,7 +184,7 @@ class TestStandardizer:
         with pytest.raises(ValueError, match="floating-point range"):
             scaler.transform([[-(10**308)]])
 
-    @pytest.mark.parametrize(("row", "reason"), [([1.0, 2.0], "dimension"), ([10**400], "finite numeric")])
+    @pytest.mark.parametrize(("row", "reason"), [([1.0, 2.0], "features"), ([10**400], "finite numeric")])
     def test_transform_validates_new_rows(self, row: list[float], reason: str) -> None:
         """Check the fitted width and numeric range on new data passed directly to the scaler."""
         scaler = Standardizer().fit([[0.0]])
@@ -229,6 +229,6 @@ class TestStandardizer:
     def test_failed_refit_preserves_statistics(self) -> None:
         """A ragged second dataset must leave the first mean and scale available for subsequent transforms."""
         scaler = Standardizer().fit([[0.0], [2.0], [4.0]])
-        with pytest.raises(ValueError, match="columns"):
+        with pytest.raises(ValueError, match="features"):
             scaler.fit([[0.0], [0.0, 1.0]])
         assert scaler.transform([[4.0]])[0][0] == pytest.approx(math.sqrt(1.5))

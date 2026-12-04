@@ -51,7 +51,7 @@ value outside the floating-point range raises `ValueError`. The standardizer's
 Large integers can lose precision during centering. For a training column containing
 `2**53` and `2**53 + 1`, both samples receive a standardized value of `0.0`.
 
-Euclidean distance uses `math.hypot` so that squaring very large or very small coordinate
+Euclidean distance uses `math.dist` so that squaring very large or very small coordinate
 differences does not distort the ranking. A distance beyond the floating-point range
 ranks as infinity. Samples with such distances follow the same tie rule.
 
