@@ -1,3 +1,8 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["matplotlib>=3.9", "numpy>=2.1.1"]
+# ///
+
 """Render the Clifford-attractor cover as PDF, SVG, and a small web PNG."""
 
 import argparse

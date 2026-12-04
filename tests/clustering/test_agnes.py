@@ -1,5 +1,4 @@
 from dataclasses import fields, is_dataclass
-from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -86,17 +85,6 @@ class TestAGNES:
     def test_different_n_clusters(self, sample_dataset: list[list[float]], n_cluster: int) -> None:
         agnes = AGNES(n_cluster=n_cluster).fit(sample_dataset)
         assert len(set(agnes.labels_)) == n_cluster
-
-    def test_plot_dendrogram(self, sample_dataset: list[list[float]], tmp_path: Path) -> None:
-        agnes = AGNES(n_cluster=1).fit(sample_dataset)
-        figure_path = tmp_path / "test_dendrogram.png"
-        agnes.plot_dendrogram(str(figure_path), show=False)
-        assert figure_path.exists()
-
-    def test_plot_dendrogram_invalid_n_cluster(self, sample_dataset: list[list[float]]) -> None:
-        agnes = AGNES(n_cluster=2).fit(sample_dataset)
-        with pytest.raises(ValueError, match="The number of clusters should be 1"):
-            agnes.plot_dendrogram()
 
     def test_linkage_matrix(self, sample_dataset: list[list[float]]) -> None:
         agnes = AGNES(n_cluster=1).fit(sample_dataset)

@@ -40,12 +40,6 @@ Requires Python 3.15 or later. The core package has no runtime dependencies.
 pip install toyml
 ```
 
-For dendrograms and cluster-tree plots:
-
-```bash
-pip install "toyml[plot]"
-```
-
 ## Development
 
 Use uv for the locked environment and just for development commands:

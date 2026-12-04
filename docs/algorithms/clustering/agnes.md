@@ -13,7 +13,6 @@ The resulting hierarchy can be visualized as a dendrogram.
   `1 <= n_cluster <= len(samples)`.
 - Distances are Euclidean. Scale features before fitting when their units differ.
 - Pairwise distances require quadratic memory, so use small teaching datasets.
-- Plotting requires `pip install "toyml[plot]"`; clustering itself has no runtime dependencies.
 
 ## Minimal example
 

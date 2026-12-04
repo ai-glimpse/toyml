@@ -34,7 +34,7 @@ When changing Python compatibility or dependencies, test the supported Python ve
 listed in `pyproject.toml`:
 
 ```sh
-MPLBACKEND=Agg uv run --locked --python 3.15 pytest
+uv run --locked --python 3.15 pytest
 ```
 
 ## Documentation
@@ -50,10 +50,11 @@ just docs
 Run edited examples. For layout or configuration changes, check navigation, search,
 formulas, images, and narrow-screen rendering in the preview.
 
+The cover script declares its own dependencies (PEP 723); uv installs them in an isolated environment.
 Regenerate cover assets with:
 
 ```sh
-uv run --locked python scripts/generate_cover.py
+uv run scripts/generate_cover.py
 ```
 
 Use `--points 1000 --output-root .cache/cover-preview` for a quick preview.
