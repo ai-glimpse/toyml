@@ -14,9 +14,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  MPLBACKEND: Agg
-
 jobs:
   check:
     name: Lint, test and build
@@ -29,7 +26,9 @@ jobs:
           enable-cache: true
       - run: uv run --locked prek run --all-files
       - run: uv run --locked pytest --cov-report=xml
+      - run: uv run --locked python examples/clustering/kmeans.py
       - run: uv build --no-sources
+      - run: uv run --locked python scripts/verify_dist.py
       - name: Upload coverage
         uses: codecov/codecov-action@v7
         with:

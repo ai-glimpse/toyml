@@ -48,7 +48,7 @@ class TestIsolationTree:
 
     @pytest.mark.parametrize("max_height", [1, 2, 3])
     def test_two_different_samples_build_three_node_itree(self, max_height: int) -> None:
-        sut = IsolationTree(max_height=max_height)
+        sut = IsolationTree(max_height=max_height, random_seed=42)
         samples = [[0.0, 1.0], [0.0, 2.0]]
 
         sut.fit(samples)
@@ -61,9 +61,19 @@ class TestIsolationTree:
         assert sut.right_ is not None
         assert sut.right_.is_external_node() is True
 
+    @pytest.mark.parametrize("samples", [[[1e9], [1e9 + 0.5]], [[-1e308], [1e308]]], ids=["large-scale", "wide-span"])
+    def test_splits_distinct_large_scale_and_wide_span_values(self, samples: list[list[float]]) -> None:
+        """Split distinct values even when they are relatively close or span opposite float extremes."""
+        sut = IsolationTree(max_height=2, random_seed=42).fit(samples)
+        assert sut.is_external_node() is False
+        assert sut.split_value_ is not None
+        assert math.isfinite(sut.split_value_)
+        assert sut.get_sample_path_length(samples[0]) == 1
+        assert sut.get_sample_path_length(samples[1]) == 1
+
     @pytest.mark.parametrize("max_height", [0, 1, 2])
     def test_leaf_node_path_length(self, max_height: int) -> None:
-        sut = IsolationTree(max_height=max_height)
+        sut = IsolationTree(max_height=max_height, random_seed=42)
         samples = [[0.0, 1.0]]
 
         sut.fit(samples)
@@ -72,7 +82,7 @@ class TestIsolationTree:
 
     @pytest.mark.parametrize("max_height", [1, 2, 3])
     def test_itree_node_path_length(self, max_height: int) -> None:
-        sut = IsolationTree(max_height=max_height)
+        sut = IsolationTree(max_height=max_height, random_seed=42)
         samples = [[0.0, 1.0], [0.0, 2.0]]
 
         sut.fit(samples)
@@ -106,7 +116,7 @@ class TestIsolationForest:
         n_itree: int,
         max_samples: int,
     ) -> None:
-        sut = IsolationForest(n_itree=n_itree, max_samples=max_samples)
+        sut = IsolationForest(n_itree=n_itree, max_samples=max_samples, random_seed=42)
 
         sut.fit(simple_dataset)
 
@@ -125,7 +135,7 @@ class TestIsolationForest:
         simple_dataset: list[list[float]],
         n_itree: int,
     ) -> None:
-        sut = IsolationForest(n_itree=n_itree)
+        sut = IsolationForest(n_itree=n_itree, random_seed=42)
 
         labels = sut.fit_predict(simple_dataset)
 
@@ -145,7 +155,7 @@ class TestIsolationForest:
         n_itree: int,
         max_samples: int,
     ) -> None:
-        sut = IsolationForest(n_itree=n_itree, max_samples=max_samples)
+        sut = IsolationForest(n_itree=n_itree, max_samples=max_samples, random_seed=42)
 
         sut.fit(simple_dataset)
         scores = [sut.score(sample) for sample in simple_dataset]

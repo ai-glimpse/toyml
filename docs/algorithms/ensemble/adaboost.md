@@ -49,8 +49,7 @@ explicit search over a more involved cumulative-weight implementation.
 ## Minimal example
 
 ```python
-from toyml.ensemble import AdaBoost
-from toyml.ensemble.adaboost import OneDimensionClassifier
+from toyml.ensemble import AdaBoost, OneDimensionClassifier
 
 samples = [[float(i)] for i in range(10)]
 labels = [1, 1, 1, -1, -1, -1, 1, 1, 1, -1]

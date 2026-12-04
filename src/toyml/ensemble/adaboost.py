@@ -16,19 +16,13 @@ class BaseWeakLearner(abc.ABC):
     def predict(self, x: list[float]) -> int:
         raise NotImplementedError
 
-    def get_predict_labels(self) -> list[int]:
-        raise NotImplementedError
-
-    def get_error_rate(self) -> float:
-        raise NotImplementedError
-
 
 @dataclass
 class AdaBoost:
     """The implementation of AdaBoost algorithm.
 
     Examples:
-        >>> from toyml.ensemble.adaboost import AdaBoost, OneDimensionClassifier
+        >>> from toyml.ensemble import AdaBoost, OneDimensionClassifier
         >>> dataset = [[0], [1], [2], [3], [4], [5], [6], [7], [8], [9]]
         >>> labels = [1, 1, 1, -1, -1, -1, 1, 1, 1, -1]
         >>> ada = AdaBoost(weak_learner=OneDimensionClassifier, n_weak_learner=3).fit(dataset, labels)
@@ -308,13 +302,3 @@ class OneDimensionClassifier(BaseWeakLearner):
         scaled = [weight / scale for weight in weights]
         total = math.fsum(scaled)
         return [weight / total for weight in scaled]
-
-
-if __name__ == "__main__":
-    dataset_demo: list[list[float]] = [[0], [1], [2], [3], [4], [5], [6], [7], [8], [9]]
-    labels_demo: list[int] = [1, 1, 1, -1, -1, -1, 1, 1, 1, -1]
-    ada = AdaBoost(weak_learner=OneDimensionClassifier, n_weak_learner=3).fit(dataset_demo, labels_demo)
-    print(f"Training dataset prediction labels: {ada.predict_labels_}")
-    print(f"Training dataset error rate: {ada.training_error_rate_}")
-    test_sample = [1.5]
-    print(f"The label of {test_sample} is {ada.predict(test_sample)}")
