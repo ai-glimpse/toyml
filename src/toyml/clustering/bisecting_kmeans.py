@@ -2,9 +2,6 @@ import math
 import statistics
 from dataclasses import dataclass, field
 
-lazy import matplotlib.pyplot as plt
-lazy import networkx as nx
-
 from toyml.clustering.kmeans import KMeans
 
 
@@ -66,60 +63,6 @@ class ClusterTree:
         self.right = node
         node.parent = self
         return self
-
-    def plot(self) -> None:  # pragma: no cover
-        """Plot the cluster tree with adaptive node sizes."""
-
-        def _build_graph(
-            node: ClusterTree,
-            graph: nx.Graph | None = None,
-            pos: dict[int, tuple[float, float]] | None = None,
-            x: float = 0,
-            y: float = 0,
-            layer: int = 1,
-        ) -> tuple[nx.Graph, dict[int, tuple[float, float]]]:
-            if graph is None:
-                graph = nx.Graph()
-            if pos is None:
-                pos = {}
-
-            node_id = id(node)
-            graph.add_node(node_id)
-            pos[node_id] = (x, y)
-            graph.nodes[node_id]["label"] = f"{node.cluster}"
-            graph.nodes[node_id]["size"] = len(node.cluster) * 1000  # Adjust node size based on cluster size
-
-            if node.left:
-                left_id = id(node.left)
-                graph.add_edge(node_id, left_id)
-                l_x, l_y = x - 1 / 2 ** (layer + 1), y - 0.5
-                _build_graph(node.left, graph, pos, l_x, l_y, layer + 1)
-
-            if node.right:
-                right_id = id(node.right)
-                graph.add_edge(node_id, right_id)
-                r_x, r_y = x + 1 / 2 ** (layer + 1), y - 0.5
-                _build_graph(node.right, graph, pos, r_x, r_y, layer + 1)
-
-            return graph, pos
-
-        G, pos = _build_graph(self)  # noqa: N806
-
-        plt.figure(figsize=(12, 8))
-
-        # Get node sizes
-        node_sizes = [G.nodes[node]["size"] for node in G.nodes()]
-
-        nx.draw(G, pos, with_labels=False, node_color="lightblue", node_size=node_sizes, arrows=False)
-
-        labels = nx.get_node_attributes(G, "label")
-        nx.draw_networkx_labels(G, pos, labels, font_size=8)  # Reduced font size for better fit
-
-        plt.axis("off")
-        plt.title("Cluster Tree")
-        # plt.tight_layout()
-        plt.savefig("cluster_tree.png", dpi=300, bbox_inches="tight")
-        plt.show()
 
 
 @dataclass
@@ -322,5 +265,4 @@ if __name__ == "__main__":
     model = BisectingKMeans(k).fit(dataset)
     print(model.cluster_tree_.get_clusters())
     print(model.labels_)
-    # model.cluster_tree.plot()
     print(model.predict(dataset))

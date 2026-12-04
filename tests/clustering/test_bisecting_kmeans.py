@@ -1,10 +1,8 @@
 from dataclasses import fields
-from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-lazy import matplotlib.pyplot as plt
 
 from toyml.clustering.bisecting_kmeans import BisectingKMeans, ClusterTree
 
@@ -126,18 +124,6 @@ class TestClusterTree:
         assert leaf_cluster_nodes[0].cluster == [1, 2]
         assert leaf_cluster_nodes[1].cluster == [3]
         assert leaf_cluster_nodes[2].cluster == [4, 5]
-
-    def test_plot(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr(plt, "show", lambda: None)
-        tree = ClusterTree(cluster=[0, 1])
-        tree.add_left_child(ClusterTree(cluster=[0]))
-        tree.add_right_child(ClusterTree(cluster=[1]))
-        try:
-            tree.plot()
-            assert (tmp_path / "cluster_tree.png").stat().st_size > 0
-        finally:
-            plt.close("all")
 
 
 @pytest.mark.parametrize("missing", ["left", "right", "left-centroid", "right-centroid"])

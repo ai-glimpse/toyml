@@ -13,7 +13,6 @@ cluster tree.
 - A leaf stays intact if a split produces an empty child. Other leaves can still split.
   Splitting stops when no valid candidate reduces the error, so fewer than `k` clusters may result.
 - `predict` accepts a list of samples.
-- Tree plotting needs the optional `toyml[plot]` dependencies.
 
 ## Minimal example
 

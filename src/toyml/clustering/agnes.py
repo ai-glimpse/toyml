@@ -2,10 +2,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Literal
 
-lazy import matplotlib.pyplot as plt
-lazy import numpy as np
-lazy from scipy.cluster.hierarchy import dendrogram
-
 
 @dataclass
 class AGNES:
@@ -27,13 +23,6 @@ class AGNES:
         >>> agnes = AGNES(n_cluster=2, linkage="complete").fit(dataset)
         >>> print(agnes.labels_)
         [0, 0, 0, 1, 1, 1]
-
-        >>> # Plotting dendrogram
-        >>> agnes = AGNES(n_cluster=1).fit(dataset)  # doctest: +SKIP
-        >>> agnes.plot_dendrogram(show=True)  # doctest: +SKIP
-
-    Tip: The AGNES Dendrogram Plot
-        ![AGNES Dendrogram](../../images/agnes_dendrogram.png)
 
     Tip: References
         1. Zhou Zhihua
@@ -209,41 +198,6 @@ class AGNES:
         msg = f"Distance metric {self.distance_metric} not supported!"
         raise ValueError(msg)
 
-    def plot_dendrogram(
-        self,
-        figure_name: str = "agnes_dendrogram.png",
-        show: bool = False,
-    ) -> None:
-        """Plot the dendrogram of the clustering result.
-
-        This method visualizes the hierarchical structure of the clustering
-        using a dendrogram. It requires the number of clusters to be set to 1
-        during initialization.
-
-        Args:
-            figure_name: The filename for saving the plot.
-                               Defaults to "agnes_dendrogram.png".
-            show: If True, displays the plot. Defaults to False.
-
-        Raises:
-            ValueError: If the number of clusters is not 1.
-
-        Note:
-            This method requires matplotlib and scipy to be installed.
-        """
-        if self.n_cluster != 1:
-            msg = "The number of clusters should be 1 to plot dendrogram"
-            raise ValueError(msg)
-        # Plot the dendrogram
-        plt.figure(figsize=(10, 7))
-        dendrogram(np.array(self.linkage_matrix_))
-        plt.title("AGNES Dendrogram")
-        plt.xlabel("Sample Index")
-        plt.ylabel("Distance")
-        plt.savefig(f"{figure_name}", dpi=300, bbox_inches="tight")
-        if show:
-            plt.show()
-
 
 @dataclass
 class ClusterTree:
@@ -281,6 +235,3 @@ if __name__ == "__main__":
     # fit_predict
     y_pred = AGNES(n_cluster).fit_predict(dataset)
     print("Sample labels: ", y_pred)
-    # Plot the dendrogram
-    agnes = AGNES(n_cluster=1).fit(dataset)
-    agnes.plot_dendrogram()

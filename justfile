@@ -1,5 +1,3 @@
-export MPLBACKEND := "Agg"
-
 # Show development commands.
 default:
     @just --list

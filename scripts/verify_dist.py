@@ -28,12 +28,8 @@ def verify_wheel(path: Path, root: Path) -> dict[str, bytes]:
     assert set(metadata.get_all("Project-URL", [])) == {f"{name}, {url}" for name, url in project["urls"].items()}, (
         "Project URL mismatch"
     )
-    assert metadata.get_all("Provides-Extra", []) == ["plot"], "Missing plotting extra"
-    requirements = metadata.get_all("Requires-Dist", [])
-    assert requirements, "Missing plotting requirements"
-    assert all("extra == 'plot'" in item or 'extra == "plot"' in item for item in requirements), (
-        "Core package must have no runtime requirements"
-    )
+    assert not metadata.get_all("Provides-Extra", []), "Package must have no extras"
+    assert not metadata.get_all("Requires-Dist", []), "Package must have no runtime requirements"
     assert "toyml/py.typed" in contents, "Missing PEP 561 marker"
     license_path = metadata_path.removesuffix("METADATA") + "licenses/LICENSE"
     assert contents[license_path] == (root / "LICENSE").read_bytes(), "Missing or changed license"
