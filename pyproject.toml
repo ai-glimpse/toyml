@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "toyml"
-version = "0.4.0"
+version = "0.5.0"
 description = "ToyML: Machine Learning from Scratch"
 keywords = ["machine learning", "statistics", "engineering"]
 license = "Apache-2.0"
