@@ -110,6 +110,9 @@ class KNN:
         match self.distance_metric:
             case "euclidean":
                 return self._euclidean_distance(x, y)
+            case _:
+                msg = f"Unsupported distance metric: {self.distance_metric}"
+                raise ValueError(msg)
 
     @staticmethod
     def _euclidean_distance(x: list[float], y: list[float]) -> float:

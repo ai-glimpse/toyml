@@ -38,7 +38,7 @@ class IsolationTree:
 
     def __post_init__(self) -> None:
         if self.max_height < 0:
-            msg = f"The max height of {self.__class__.__name__} must >= 0, not get {self.max_height}"
+            msg = f"The max height of {self.__class__.__name__} must >= 0, got {self.max_height}"
             raise ValueError(msg)
 
     def fit(self, samples: list[list[float]]) -> IsolationTree:
@@ -54,7 +54,7 @@ class IsolationTree:
             ValueError: If `max_height` is negative or `samples` is invalid.
         """
         if self.max_height < 0:
-            msg = f"The max height of {self.__class__.__name__} must >= 0, not get {self.max_height}"
+            msg = f"The max height of {self.__class__.__name__} must >= 0, got {self.max_height}"
             raise ValueError(msg)
         _validate_dataset(samples)
         return self._fit_validated(samples, random.Random(self.random_seed))
@@ -97,8 +97,6 @@ class IsolationTree:
     def _path_length(self, sample: list[float]) -> float:
         if self.is_external_node():
             assert self.sample_size_ is not None
-            if self.sample_size_ == 1:
-                return 0
             return bst_expect_length(self.sample_size_)
 
         assert self.split_at_ is not None
@@ -120,9 +118,9 @@ class IsolationTree:
         for split_at in split_at_list:
             split_at_feature_values = [sample[split_at] for sample in samples]
             split_at_min, split_at_max = min(split_at_feature_values), max(split_at_feature_values)
-            if math.isclose(split_at_min, split_at_max):
+            if split_at_min == split_at_max:
                 continue
-            split_value = rng.uniform(split_at_min, split_at_max)
+            split_value = self._sample_split_value(split_at_min, split_at_max, rng)
             left_samples, right_samples = self._get_sub_samples_by_split(samples, split_at, split_value)
             # Keep proper binary tree property: every internal node has exactly two children.
             if len(left_samples) > 0 and len(right_samples) > 0:
@@ -139,6 +137,15 @@ class IsolationTree:
                 return left_itree, right_itree, split_at, split_value
         # Cannot split the samples by any feature.
         return None, None, None, None
+
+    @staticmethod
+    def _sample_split_value(low: float, high: float, rng: random.Random) -> float:
+        """Draw a uniform split threshold in `[low, high]` without overflowing wide spans."""
+        u = rng.random()
+        span = high - low
+        if math.isfinite(span):
+            return low + span * u
+        return low * (1.0 - u) + high * u
 
     @staticmethod
     def _get_sub_samples_by_split(
@@ -161,9 +168,9 @@ class IsolationForest:
     """Isolation Forest.
 
     Examples:
-        >>> from toyml.ensemble.isolation_forest import IsolationForest
+        >>> from toyml.ensemble import IsolationForest
         >>> dataset = [[-1.1], [0.3], [0.5], [100.0]]
-        >>> IsolationForest(n_itree=100, max_samples=4).fit_predict(dataset)
+        >>> IsolationForest(n_itree=100, max_samples=4, random_seed=42).fit_predict(dataset)
         [1, 1, 1, -1]
 
     References:
@@ -310,9 +317,3 @@ def _is_finite(value: float) -> bool:
         return math.isfinite(value)
     except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
         return False
-
-
-if __name__ == "__main__":
-    simple_dataset = [[-1.1], [0.3], [0.5], [100.0]]
-    result = IsolationForest(random_seed=42).fit_predict(simple_dataset)
-    print(result)

@@ -42,6 +42,8 @@ class TestFit:
         model.distance_metric = "manhattan"  # ty: ignore[invalid-assignment]
         with pytest.raises(ValueError, match="distance metric"):
             model.fit([[0.0]], ["A"])
+        with pytest.raises(ValueError, match="distance metric"):
+            model.predict([0.0])
 
     @pytest.mark.parametrize("labels", [[], [1, 2], [[]]])
     def test_requires_one_hashable_label_per_row(self, labels: list[object]) -> None:
