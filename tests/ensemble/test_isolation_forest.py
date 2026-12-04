@@ -348,11 +348,110 @@ def test_fit_preserves_input() -> None:
     assert samples == original
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ZeroDivisionError,
-    reason="IsolationForest accepts one sample and divides by zero during scoring",
-)
-def test_isolation_forest_rejects_single_sample() -> None:
-    with pytest.raises(ValueError, match="at least two samples"):
-        IsolationForest(random_seed=42).fit_predict([[1.0]])
+class TestInputValidation:
+    @pytest.mark.parametrize("n_itree", [0, -1])
+    def test_rejects_invalid_tree_counts(self, n_itree: int) -> None:
+        """Require at least one isolation tree before fitting."""
+        with pytest.raises(ValueError, match="n_itree"):
+            IsolationForest(n_itree=n_itree, random_seed=42).fit_predict([[0.0], [1.0]])
+
+    @pytest.mark.parametrize("max_samples", [1, 0, -1])
+    def test_rejects_invalid_max_samples(self, max_samples: int) -> None:
+        """Reject sub-two sample caps even when the dataset itself has enough rows."""
+        with pytest.raises(ValueError, match="max_samples"):
+            IsolationForest(max_samples=max_samples, random_seed=42).fit_predict([[0.0], [1.0], [2.0]])
+
+    @pytest.mark.parametrize("samples", [[], [[1.0]]])
+    def test_rejects_fewer_than_two_samples(self, samples: list[list[float]]) -> None:
+        """Require at least two samples so the BST path-length normalizer is positive."""
+        with pytest.raises(ValueError, match="at least two samples"):
+            IsolationForest(random_seed=42).fit_predict(samples)
+
+    @pytest.mark.parametrize("threshold", [math.nan, math.inf, -math.inf, 10**400])
+    def test_rejects_nonfinite_score_threshold(self, threshold: float) -> None:
+        """Reject nonfinite outlier score cutoffs during fitting."""
+        with pytest.raises(ValueError, match="score_threshold"):
+            IsolationForest(score_threshold=threshold, random_seed=42).fit([[0.0], [1.0]])
+
+    @pytest.mark.parametrize(
+        "samples",
+        [[[], []], [[0.0], [1.0, 2.0]], [[math.nan], [1.0]], [[math.inf], [1.0]], [[10**400], [1.0]]],
+    )
+    def test_rejects_invalid_feature_matrices(self, samples: list[list[float]]) -> None:
+        """Reject zero-feature, ragged, or nonfinite training data before tree construction."""
+        with pytest.raises(ValueError, match="sample|feature|dimension|numeric"):
+            IsolationForest(random_seed=42).fit(samples)
+
+    @pytest.mark.parametrize("sample", [[], [1.0, 2.0], [math.nan], [math.inf], [10**400]])
+    def test_score_and_predict_validate_sample(self, sample: list[float]) -> None:
+        """Require a finite query with the fitted feature dimension."""
+        model = IsolationForest(n_itree=5, random_seed=42).fit([[0.0], [1.0]])
+        with pytest.raises(ValueError, match="dimension|numeric"):
+            model.score(sample)
+        with pytest.raises(ValueError, match="dimension|numeric"):
+            model.predict(sample)
+
+    def test_predict_rejects_nonfinite_score_threshold_after_fit(self) -> None:
+        """Recheck score_threshold when predicting after a post-fit mutation."""
+        model = IsolationForest(n_itree=5, random_seed=42).fit([[0.0], [1.0]])
+        model.score_threshold = math.nan
+        with pytest.raises(ValueError, match="score_threshold"):
+            model.predict([0.0])
+
+    @pytest.mark.parametrize(
+        ("samples", "message"),
+        [([[1.0]], "at least two samples"), ([[math.nan], [0.0]], "numeric")],
+    )
+    def test_failed_forest_refit_preserves_previous_result(self, samples: list[list[float]], message: str) -> None:
+        """A failed forest refit must leave the previous fitted state usable."""
+        model = IsolationForest(n_itree=5, random_seed=42).fit([[0.0], [1.0], [10.0]])
+        previous = asdict(model)
+        previous_score = model.score([10.0])
+        with pytest.raises(ValueError, match=message):
+            model.fit(samples)
+        assert asdict(model) == previous
+        assert model.score([10.0]) == previous_score
+
+    def test_failed_forest_refit_with_invalid_n_itree_preserves_previous_result(self) -> None:
+        """Mutating n_itree to zero before refit must fail without clearing the fitted trees."""
+        model = IsolationForest(n_itree=5, random_seed=42).fit([[0.0], [1.0], [10.0]])
+        previous_trees = list(model.itrees_)
+        previous_max_samples = model.max_samples_
+        model.n_itree = 0
+        with pytest.raises(ValueError, match="n_itree"):
+            model.fit([[0.0], [1.0]])
+        assert model.itrees_ == previous_trees
+        assert model.max_samples_ == previous_max_samples
+
+    @pytest.mark.parametrize(
+        "samples",
+        [[], [[]], [[0.0], [1.0, 2.0]], [[math.nan]], [[math.inf]], [[10**400]]],
+    )
+    def test_tree_rejects_invalid_training_data(self, samples: list[list[float]]) -> None:
+        """Reject empty, zero-feature, ragged, or nonfinite inputs in IsolationTree.fit."""
+        with pytest.raises(ValueError, match="sample|feature|dimension|numeric"):
+            IsolationTree(max_height=2, random_seed=42).fit(samples)
+
+    def test_tree_rejects_negative_max_height_mutated_before_fit(self) -> None:
+        """Recheck max_height during fit if mutated after construction."""
+        tree = IsolationTree(max_height=2, random_seed=42).fit([[0.0], [1.0]])
+        previous_state = (tree.sample_size_, tree.feature_num_, tree.split_at_, tree.split_value_)
+        tree.max_height = -1
+        with pytest.raises(ValueError, match="The max height of"):
+            tree.fit([[0.0], [1.0]])
+        assert (tree.sample_size_, tree.feature_num_, tree.split_at_, tree.split_value_) == previous_state
+
+    @pytest.mark.parametrize("sample", [[], [1.0, 2.0], [math.nan], [math.inf], [10**400]])
+    def test_tree_get_sample_path_length_validates_sample(self, sample: list[float]) -> None:
+        """Require a finite query with the fitted tree's feature dimension."""
+        tree = IsolationTree(max_height=2, random_seed=42).fit([[0.0], [1.0]])
+        with pytest.raises(ValueError, match="dimension|numeric"):
+            tree.get_sample_path_length(sample)
+
+    def test_failed_tree_refit_preserves_previous_result(self) -> None:
+        """A failed tree refit must keep the previously fitted tree intact."""
+        tree = IsolationTree(max_height=2, random_seed=42).fit([[0.0], [1.0]])
+        previous = asdict(tree)
+        with pytest.raises(ValueError, match="numeric"):
+            tree.fit([[math.nan]])
+        assert asdict(tree) == previous
