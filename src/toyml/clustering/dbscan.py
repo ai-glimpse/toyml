@@ -2,7 +2,7 @@ import logging
 import math
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import ClassVar
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +23,10 @@ class DBSCAN:
         [0, 0, 0, 1, 1, -1]
 
     Tip: References
-        1. Zhou Zhihua
-        2. Han
-        3. Kassambara
+        1. [Wikipedia: DBSCAN](https://en.wikipedia.org/wiki/DBSCAN)
     """
+
+    _NOISE: ClassVar[int] = -1
 
     eps: float = 0.5
     """The maximum distance between two samples for one to be considered as in the neighborhood of the other.
@@ -52,142 +52,139 @@ class DBSCAN:
     def fit(self, data: list[list[float]]) -> DBSCAN:
         """Fit the DBSCAN model.
 
+        A failed fit preserves the previous fitted result.
+
         Args:
-            data: The dataset.
+            data: One sample per row, with at least one row. Each row must have
+                the same positive number of features, all with finite numeric values.
 
         Returns:
-            self: The fitted DBSCAN model.
+            The fitted instance (`self`).
+
+        Raises:
+            ValueError: If the dataset or model parameters are invalid, or a
+                distance exceeds the floating-point range.
         """
-        dataset = Dataset(data)
-        self.clusters_ = []
-        self.labels_ = [-1] * dataset.n
+        self._validate_fit(data)
+        n = len(data)
 
-        # initialize the unvisited set
-        unvisited = set(range(dataset.n))
-        # get core objects
-        self.core_objects_, self.noises_ = dataset.get_core_objects(self.eps, self.min_samples)
+        # 1. Compute neighbors of each point and identify core points
+        neighborhoods = [self._range_query(data, i) for i in range(n)]
+        core_objects = {i for i, neighbors in enumerate(neighborhoods) if len(neighbors) >= self.min_samples}
 
-        # core objects used for training
-        if len(self.core_objects_) == 0:
+        # 2. Join neighboring core points into clusters
+        labels = [self._NOISE] * n
+        cluster_id = 0
+        for p in range(n):
+            if p in core_objects and labels[p] == self._NOISE:
+                self._assign_core_cluster(p, cluster_id, core_objects, neighborhoods, labels)
+                cluster_id += 1
+
+        # 3. Assign non-core points to a neighboring core point's cluster, or leave as noise
+        for p in range(n):
+            if p in core_objects:
+                continue
+            for neighbor in neighborhoods[p]:
+                if neighbor in core_objects:
+                    labels[p] = labels[neighbor]
+                    break
+
+        clusters: list[list[int]] = [[] for _ in range(cluster_id)]
+        noises: list[int] = []
+        for idx, label in enumerate(labels):
+            if label == self._NOISE:
+                noises.append(idx)
+            else:
+                clusters[label].append(idx)
+
+        self.core_objects_ = core_objects
+        self.labels_ = labels
+        self.clusters_ = clusters
+        self.noises_ = noises
+
+        if not self.core_objects_:
             logger.warning("No core objects found, all data points are noise. Try to adjust the hyperparameters.")
-            return self
 
-        # set of core objects: unordered
-        core_object_set = self.core_objects_.copy()
-        while core_object_set:
-            unvisited_old = unvisited.copy()
-            core_object = core_object_set.pop()
-            queue: deque[int] = deque()
-            queue.append(core_object)
-            unvisited.remove(core_object)
-
-            while queue:
-                q = queue.popleft()
-                neighbors = dataset.get_neighbors(q, self.eps)
-                if len(neighbors) + 1 >= self.min_samples:
-                    delta = set(neighbors) & unvisited
-                    for point in delta:
-                        queue.append(point)
-                        unvisited.remove(point)
-
-            cluster = unvisited_old - unvisited
-            self.clusters_.append(list(cluster))
-            core_object_set -= cluster
-
-        self.labels_ = [-1] * dataset.n  # -1 means noise
-        for i, cluster_index in enumerate(self.clusters_):
-            for j in cluster_index:
-                self.labels_[j] = i
         return self
 
     def fit_predict(self, data: list[list[float]]) -> list[int]:
         """Fit the DBSCAN model and return the cluster labels.
 
         Args:
-            data: The dataset.
+            data: Training samples satisfying the same requirements as
+                [`fit`][toyml.clustering.dbscan.DBSCAN.fit].
 
         Returns:
-            The cluster labels.
+            A copy of `labels_` in input row order.
+
+        Raises:
+            ValueError: If the dataset or model parameters are invalid, or a
+                distance exceeds the floating-point range.
         """
         return self.fit(data).labels_.copy()
 
+    def _assign_core_cluster(
+        self,
+        seed: int,
+        cluster_id: int,
+        core_objects: set[int],
+        neighborhoods: list[list[int]],
+        labels: list[int],
+    ) -> None:
+        labels[seed] = cluster_id
+        queue = deque([seed])
+        while queue:
+            q = queue.popleft()
+            for neighbor in neighborhoods[q]:
+                if neighbor in core_objects and labels[neighbor] == self._NOISE:
+                    labels[neighbor] = cluster_id
+                    queue.append(neighbor)
 
-@dataclass
-class Dataset:
-    """Dataset for DBSCAN.
+    def _range_query(self, data: list[list[float]], point_index: int) -> list[int]:
+        point = data[point_index]
+        return [j for j, other in enumerate(data) if self._distance(point, other) <= self.eps]
 
-    Args:
-        data: The dataset.
+    def _distance(self, x: list[float], y: list[float]) -> float:
+        distance = self._euclidean_distance(x, y)
+        if not math.isfinite(distance):
+            msg = "Distance exceeds the floating-point range"
+            raise ValueError(msg)
+        return distance
 
-    Attributes:
-        data: The dataset.
-        n: The number of data points.
-        distance_matrix_: The distance matrix.
-    """
+    def _validate_fit(self, data: list[list[float]]) -> None:
+        if not data or not data[0]:
+            msg = "The dataset must contain at least one sample and one feature"
+            raise ValueError(msg)
+        if not self._is_finite(self.eps) or self.eps <= 0:
+            msg = "eps must be finite and positive"
+            raise ValueError(msg)
+        if self.min_samples < 1:
+            msg = "min_samples must be at least 1"
+            raise ValueError(msg)
+        dimension = len(data[0])
+        for point in data:
+            self._validate_point(point, dimension)
 
-    data: list[list[float]]
-    n: int = field(init=False)
-    distance_metric: Literal["euclidean"] = "euclidean"
-    """The distance metric to use.(For now we only support euclidean)."""
-    distance_matrix_: list[list[float]] = field(init=False)
+    def _validate_point(self, point: list[float], dimension: int) -> None:
+        if len(point) != dimension:
+            msg = "All samples must have the same dimension"
+            raise ValueError(msg)
+        if not all(self._is_finite(value) for value in point):
+            msg = "Features must be finite numeric values"
+            raise ValueError(msg)
 
-    def __post_init__(self) -> None:
-        self.n = len(self.data)
-        self.distance_matrix_ = self._calculate_distance_matrix()
+    @staticmethod
+    def _is_finite(value: float) -> bool:
+        try:
+            return math.isfinite(value)
+        except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
+            return False
 
-    def _calculate_distance_matrix(self) -> list[list[float]]:
-        dist_mat = [[0.0 for _ in range(self.n)] for _ in range(self.n)]
-        for i in range(self.n):
-            for j in range(i, self.n):
-                dist_mat[i][j] = self._get_distance(self.data[i], self.data[j])
-                dist_mat[j][i] = dist_mat[i][j]
-        return dist_mat
-
-    def get_neighbors(self, i: int, eps: float) -> list[int]:
-        """Get the neighbors of the i-th data point.
-
-        Args:
-            i: The index of the data point.
-            eps: The maximum distance between two samples for one to be considered as in the neighborhood of the other.
-
-        Returns:
-            The indices of the neighbors (Don't include the point itself).
-        """
-        return [j for j in range(self.n) if i != j and self.distance_matrix_[i][j] <= eps]
-
-    def get_core_objects(self, eps: float, min_samples: int) -> tuple[set[int], list[int]]:
-        """Get the core objects and noises of the dataset.
-
-        Args:
-            eps: The maximum distance between two samples for one to be considered as in the neighborhood of the other.
-            min_samples: The number of samples (or total weight) in a neighborhood
-                for a point to be considered as a core point.
-
-        Returns:
-            core_objects: The indices of the core objects.
-            noises: The indices of the noises.
-        """
-        core_objects = set()
-        noises = []
-        for i in range(self.n):
-            neighbors = self.get_neighbors(i, eps)
-            if len(neighbors) + 1 >= min_samples:  # +1 to include the point itself
-                core_objects.add(i)
-            else:
-                noises.append(i)
-        return core_objects, noises
-
-    def _get_distance(self, x: list[float], y: list[float]) -> float:
-        assert len(x) == len(y), f"{x} and {y} have different length!"
-        if self.distance_metric == "euclidean":
-            return math.sqrt(sum(pow(x[i] - y[i], 2) for i in range(len(x))))
-        msg = f"Distance metric {self.distance_metric} not supported!"
-        raise ValueError(msg)
-
-
-if __name__ == "__main__":
-    dataset: list[list[float]] = [[1.0, 2], [2, 2], [2, 3], [8, 7], [8, 8], [25, 80]]
-    dbscan = DBSCAN(eps=3, min_samples=2).fit(dataset)
-    for i, cluster in enumerate(dbscan.clusters_):
-        print(f"cluster {i}: {[dataset[i] for i in cluster]}")
-    print("noise: ", [dataset[i] for i in dbscan.noises_])
+    @staticmethod
+    def _euclidean_distance(x: list[float], y: list[float]) -> float:
+        """Compute the floating-point Euclidean norm of the coordinate differences."""
+        try:
+            return math.hypot(*(a - b for a, b in zip(x, y, strict=True)))
+        except OverflowError:
+            # A difference between two valid integers can be too large to convert to float.
+            return math.inf
