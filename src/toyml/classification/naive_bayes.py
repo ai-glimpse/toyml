@@ -5,6 +5,8 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from toyml._validation import check_finite_matrix, check_finite_vector, is_finite
+
 
 @dataclass
 class BaseNaiveBayes(ABC):
@@ -102,7 +104,7 @@ class BaseNaiveBayes(ABC):
         raise NotImplementedError
 
     def _validate_sample(self, sample: list[float]) -> None:
-        _validate_point(sample, self._n_features)
+        check_finite_vector(sample, self._n_features)
 
     @staticmethod
     def _fit_priors(
@@ -110,11 +112,13 @@ class BaseNaiveBayes(ABC):
         labels: list[int],
     ) -> tuple[list[int], dict[int, float], dict[int, list[list[float]]]]:
         """Validate training inputs and group rows by sorted class label."""
-        _validate_training_data(dataset, labels)
+        check_finite_matrix(dataset)
+        if len(labels) != len(dataset):
+            msg = "The number of labels must match the number of samples"
+            raise ValueError(msg)
         counts = Counter(labels)
         sorted_labels = sorted(counts)
-        n_samples = len(dataset)
-        priors = {label: counts[label] / n_samples for label in sorted_labels}
+        priors = {label: counts[label] / len(dataset) for label in sorted_labels}
         grouped: dict[int, list[list[float]]] = {label: [] for label in sorted_labels}
         for sample, label in zip(dataset, labels, strict=True):
             grouped[label].append(sample)
@@ -176,7 +180,7 @@ class GaussianNaiveBayes(BaseNaiveBayes):
             ValueError: If inputs or hyperparameters are invalid, or any smoothed
                 feature variance is non-positive or exceeds the floating-point range.
         """
-        if not _is_finite(self.var_smoothing) or self.var_smoothing < 0:
+        if not is_finite(self.var_smoothing) or self.var_smoothing < 0:
             msg = "var_smoothing must be finite and non-negative"
             raise ValueError(msg)
         sorted_labels, priors, grouped = self._fit_priors(dataset, labels)
@@ -265,7 +269,7 @@ class MultinomialNaiveBayes(BaseNaiveBayes):
             ValueError: If `alpha` is negative or non-finite, features are invalid
                 or negative, or smoothed counts for a class sum to zero or overflow.
         """
-        if not _is_finite(self.alpha) or self.alpha < 0:
+        if not is_finite(self.alpha) or self.alpha < 0:
             msg = "alpha must be finite and non-negative"
             raise ValueError(msg)
         sorted_labels, priors, grouped = self._fit_priors(dataset, labels)
@@ -349,7 +353,7 @@ class CategoricalNaiveBayes(BaseNaiveBayes):
             ValueError: If `alpha` is negative or non-finite, features are invalid,
                 or smoothed counts overflow the floating-point range.
         """
-        if not _is_finite(self.alpha) or self.alpha < 0:
+        if not is_finite(self.alpha) or self.alpha < 0:
             msg = "alpha must be finite and non-negative"
             raise ValueError(msg)
         sorted_labels, priors, grouped = self._fit_priors(dataset, labels)
@@ -404,36 +408,8 @@ class CategoricalNaiveBayes(BaseNaiveBayes):
         return feature_value_count
 
 
-def _validate_training_data(dataset: list[list[float]], labels: list[int]) -> None:
-    if not dataset or not dataset[0]:
-        msg = "The dataset must contain at least one sample and one feature"
-        raise ValueError(msg)
-    if len(dataset) != len(labels):
-        msg = "Each sample must have one label"
-        raise ValueError(msg)
-    dimension = len(dataset[0])
-    for point in dataset:
-        _validate_point(point, dimension)
-
-
-def _validate_point(point: list[float], dimension: int) -> None:
-    if len(point) != dimension:
-        msg = "All samples must have the same dimension"
-        raise ValueError(msg)
-    if not all(_is_finite(value) for value in point):
-        msg = "Features must be finite numeric values"
-        raise ValueError(msg)
-
-
 def _finite_sum(values: Iterable[float], message: str) -> float:
     try:
         return math.fsum(values)
     except OverflowError as exc:
         raise ValueError(message) from exc
-
-
-def _is_finite(value: float) -> bool:
-    try:
-        return math.isfinite(value)
-    except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
-        return False

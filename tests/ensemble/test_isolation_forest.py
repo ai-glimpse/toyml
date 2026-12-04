@@ -374,7 +374,7 @@ class TestInputValidation:
     @pytest.mark.parametrize("samples", [[], [[1.0]]])
     def test_rejects_fewer_than_two_samples(self, samples: list[list[float]]) -> None:
         """Require at least two samples so the BST path-length normalizer is positive."""
-        with pytest.raises(ValueError, match="at least two samples"):
+        with pytest.raises(ValueError, match="at least 2 samples"):
             IsolationForest(random_seed=42).fit_predict(samples)
 
     @pytest.mark.parametrize("threshold", [math.nan, math.inf, -math.inf, 10**400])
@@ -396,9 +396,9 @@ class TestInputValidation:
     def test_score_and_predict_validate_sample(self, sample: list[float]) -> None:
         """Require a finite query with the fitted feature dimension."""
         model = IsolationForest(n_itree=5, random_seed=42).fit([[0.0], [1.0]])
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.score(sample)
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.predict(sample)
 
     def test_predict_rejects_nonfinite_score_threshold_after_fit(self) -> None:
@@ -410,7 +410,7 @@ class TestInputValidation:
 
     @pytest.mark.parametrize(
         ("samples", "message"),
-        [([[1.0]], "at least two samples"), ([[math.nan], [0.0]], "numeric")],
+        [([[1.0]], "at least 2 samples"), ([[math.nan], [0.0]], "numeric")],
     )
     def test_failed_forest_refit_preserves_previous_result(self, samples: list[list[float]], message: str) -> None:
         """A failed forest refit must leave the previous fitted state usable."""
@@ -455,7 +455,7 @@ class TestInputValidation:
     def test_tree_get_sample_path_length_validates_sample(self, sample: list[float]) -> None:
         """Require a finite query with the fitted tree's feature dimension."""
         tree = IsolationTree(max_height=2, random_seed=42).fit([[0.0], [1.0]])
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             tree.get_sample_path_length(sample)
 
     def test_failed_tree_refit_preserves_previous_result(self) -> None:

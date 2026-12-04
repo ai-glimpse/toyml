@@ -51,7 +51,7 @@ class TestInputValidation:
     @pytest.mark.parametrize("point", [[], [0.0, 1.0], [math.nan], [math.inf]])
     def test_query_matches_fitted_dimension(self, point: list[float]) -> None:
         model = AdaBoost(OneDimensionClassifier).fit([[0.0], [1.0]], [-1, 1])
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.predict(point)
 
     @pytest.mark.parametrize("prediction", [0, math.nan])

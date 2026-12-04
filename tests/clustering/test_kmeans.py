@@ -4,7 +4,6 @@ import math
 import random
 import sys
 from copy import deepcopy
-from fractions import Fraction
 from inspect import signature
 from typing import Literal
 from unittest.mock import patch
@@ -74,7 +73,7 @@ class TestInputValidation:
     def test_predict_validates_point(self, point: list[float]) -> None:
         """Require a finite query with the fitted feature dimension."""
         model = KMeans(k=1).fit([[0.0]])
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.predict(point)
 
     def test_predict_rejects_unsupported_distance_metric_after_fit(self) -> None:
@@ -385,27 +384,13 @@ class TestNumericalStability:
         with pytest.raises(ValueError, match="floating-point range"):
             KMeans(k=2, random_seed=0).fit([first, second])
 
-    @given(values=st.lists(st.integers(-100, 100), min_size=1, max_size=8), exponent=st.integers(-250, 250))
-    def test_distance_preserves_small_and_large_scales(self, values: list[int], exponent: int) -> None:
-        """At every scale, the norm is symmetric and agrees with the reference magnitude."""
-        point = [value * 10.0**exponent for value in values]
-        origin = [0.0] * len(point)
-        actual = KMeans._euclidean_distance(origin, point)
-        expected = math.dist(origin, point)
-        assert actual == pytest.approx(expected, rel=1e-14, abs=0.0)
-        assert KMeans._euclidean_distance(point, origin) == actual
-        assert KMeans._euclidean_distance(point, point) == 0.0
-
-    @given(pairs=st.lists(st.tuples(st.floats(-1e150, 1e150), st.floats(-1e150, 1e150)), min_size=1, max_size=8))
-    def test_distance_matches_reference_for_arbitrary_points(self, pairs: list[tuple[float, float]]) -> None:
-        """Allow rounding in subtraction and the norm, using exact squared distance as the reference."""
-        first = [x for x, _ in pairs]
-        second = [y for _, y in pairs]
-        distance = KMeans._euclidean_distance(first, second)
-        exact_squared = sum((Fraction(x) - Fraction(y)) ** 2 for x, y in pairs)
-        margin = 2 * Fraction(math.ulp(distance))
-        rounded = Fraction(distance)
-        assert max(0, rounded - margin) ** 2 <= exact_squared <= (rounded + margin) ** 2
+    @pytest.mark.parametrize("exponent", [-250, 0, 250])
+    def test_clustering_preserves_small_and_large_scales(self, exponent: int) -> None:
+        """Scaling coordinates keeps cluster assignments invariant without underflow or overflow."""
+        scale = 10.0**exponent
+        samples = [[x * scale, y * scale] for x, y in [(0, 0), (1, 0), (10, 0), (11, 0)]]
+        model = KMeans(k=2, centroids_init_method="kmeans++", random_seed=0).fit(samples)
+        assert sorted(model.clusters_.values()) == [[0, 1], [2, 3]]
 
     @pytest.mark.parametrize(
         ("column", "expected"),

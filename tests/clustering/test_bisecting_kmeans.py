@@ -85,7 +85,7 @@ class TestInputValidation:
     def test_predict_validates_point(self, point: list[float]) -> None:
         """Require a finite query with the fitted feature dimension."""
         model = BisectingKMeans(k=1).fit([[0.0]])
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.predict(point)
 
     @pytest.mark.parametrize("k", [1, 2])

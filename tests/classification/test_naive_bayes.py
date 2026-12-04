@@ -120,11 +120,11 @@ class TestInputValidation:
     def test_inference_validates_query_sample(self, model_type: type[BaseNaiveBayes], sample: list[float]) -> None:
         """Require a finite query with the fitted feature dimension."""
         model = model_type().fit([[0.0], [1.0], [2.0], [3.0]], [0, 0, 1, 1])
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.predict(sample)
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.predict_proba(sample)
-        with pytest.raises(ValueError, match="dimension|numeric"):
+        with pytest.raises(ValueError, match="features|numeric"):
             model.predict_log_proba(sample)
 
 

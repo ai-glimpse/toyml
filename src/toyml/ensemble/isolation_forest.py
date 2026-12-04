@@ -2,6 +2,8 @@ import math
 import random
 from dataclasses import dataclass, field
 
+from toyml._validation import check_finite_matrix, check_finite_vector, is_finite
+
 
 def bst_expect_length(n: int) -> float:
     if n <= 1:
@@ -56,7 +58,7 @@ class IsolationTree:
         if self.max_height < 0:
             msg = f"The max height of {self.__class__.__name__} must >= 0, got {self.max_height}"
             raise ValueError(msg)
-        _validate_dataset(samples)
+        check_finite_matrix(samples)
         return self._fit_validated(samples, random.Random(self.random_seed))
 
     def get_sample_path_length(self, sample: list[float]) -> float:
@@ -74,7 +76,7 @@ class IsolationTree:
         if self.sample_size_ is None or self.feature_num_ is None:
             msg = "The model is not fitted yet"
             raise ValueError(msg)
-        _validate_point(sample, self.feature_num_)
+        check_finite_vector(sample, self.feature_num_)
         return self._path_length(sample)
 
     def is_external_node(self) -> bool:
@@ -232,7 +234,7 @@ class IsolationForest:
             raise ValueError(msg)
         dimension = self.itrees_[0].feature_num_
         assert dimension is not None
-        _validate_point(sample, dimension)
+        check_finite_vector(sample, dimension)
         itree_path_lengths = [itree._path_length(sample) for itree in self.itrees_]
         expect_path_length = sum(itree_path_lengths) / len(itree_path_lengths)
         score: float = 2 ** (-expect_path_length / bst_expect_length(self.max_samples_))
@@ -253,7 +255,7 @@ class IsolationForest:
                 `score_threshold` is not finite.
         """
         score = self.score(sample)
-        if not _is_finite(self.score_threshold):
+        if not is_finite(self.score_threshold):
             msg = "score_threshold must be a finite numeric value"
             raise ValueError(msg)
         if score > self.score_threshold:
@@ -285,35 +287,7 @@ class IsolationForest:
         if self.max_samples is not None and self.max_samples < 2:
             msg = "max_samples must be at least 2"
             raise ValueError(msg)
-        if not _is_finite(self.score_threshold):
+        if not is_finite(self.score_threshold):
             msg = "score_threshold must be a finite numeric value"
             raise ValueError(msg)
-        if len(dataset) < 2:
-            msg = "IsolationForest requires at least two samples to fit"
-            raise ValueError(msg)
-        _validate_dataset(dataset)
-
-
-def _validate_dataset(dataset: list[list[float]]) -> None:
-    if not dataset or not dataset[0]:
-        msg = "The dataset must contain at least one sample and one feature"
-        raise ValueError(msg)
-    dimension = len(dataset[0])
-    for point in dataset:
-        _validate_point(point, dimension)
-
-
-def _validate_point(point: list[float], dimension: int) -> None:
-    if len(point) != dimension:
-        msg = "All samples must have the same dimension"
-        raise ValueError(msg)
-    if not all(_is_finite(value) for value in point):
-        msg = "Features must be finite numeric values"
-        raise ValueError(msg)
-
-
-def _is_finite(value: float) -> bool:
-    try:
-        return math.isfinite(value)
-    except TypeError, OverflowError:  # Non-numeric or an integer too large for a float.
-        return False
+        check_finite_matrix(dataset, min_samples=2)

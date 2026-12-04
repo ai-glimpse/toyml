@@ -5,6 +5,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from toyml._validation import check_finite_matrix, check_finite_vector
+
 
 @dataclass
 class KNN:
@@ -68,7 +70,7 @@ class KNN:
             samples = standardizer.fit_transform(dataset)
         else:
             standardizer = None
-            self._validate_samples(dataset)
+            check_finite_matrix(dataset)
             samples = [point.copy() for point in dataset]
         # Publish the rows, labels and scaler together so a failed refit preserves the previous model.
         self.dataset_, self.labels_, self.standardizer_ = samples, labels.copy(), standardizer
@@ -96,7 +98,7 @@ class KNN:
         if self.standardizer_ is not None:
             x = self.standardizer_.transform([x])[0]
         else:
-            self._validate_point(x, len(self.dataset_[0]))
+            check_finite_vector(x, len(self.dataset_[0]))
         nearest = self._nearest_labels(x, self.dataset_, self.labels_)
         # Counter resolves tied counts by first occurrence in nearest-neighbor order.
         return Counter(nearest).most_common(1)[0][0]
@@ -109,18 +111,10 @@ class KNN:
     def _distance(self, x: list[float], y: list[float]) -> float:
         match self.distance_metric:
             case "euclidean":
-                return self._euclidean_distance(x, y)
+                return math.dist(x, y)
             case _:
                 msg = f"Unsupported distance metric: {self.distance_metric}"
                 raise ValueError(msg)
-
-    @staticmethod
-    def _euclidean_distance(x: list[float], y: list[float]) -> float:
-        try:
-            return math.hypot(*(a - b for a, b in zip(x, y, strict=True)))
-        except OverflowError:
-            # Two finite integer coordinates can have a difference larger than a float.
-            return math.inf
 
     def _validate_hyperparameters(self, n_samples: int) -> None:
         if not 1 <= self.k <= n_samples:
@@ -141,27 +135,6 @@ class KNN:
         except TypeError as exc:
             msg = "Each label must be hashable"
             raise ValueError(msg) from exc
-
-    def _validate_samples(self, dataset: list[list[float]]) -> None:
-        dimension = len(dataset[0])
-        if dimension == 0:
-            msg = "Each sample must have at least one feature"
-            raise ValueError(msg)
-        for point in dataset:
-            self._validate_point(point, dimension)
-
-    @staticmethod
-    def _validate_point(point: list[float], dimension: int) -> None:
-        if len(point) != dimension:
-            msg = f"Expected {dimension} features per sample, got {len(point)}"
-            raise ValueError(msg)
-        try:
-            finite = all(math.isfinite(value) for value in point)
-        except TypeError, OverflowError:
-            finite = False
-        if not finite:
-            msg = "Features must be finite numeric values"
-            raise ValueError(msg)
 
 
 @dataclass
@@ -189,7 +162,7 @@ class Standardizer:
         Raises:
             ValueError: If features are empty, inconsistent, or non-finite.
         """
-        self._validate_dataset(dataset)
+        check_finite_matrix(dataset)
         self._column_stats = [self._fit_column(column) for column in zip(*dataset, strict=True)]
         return self
 
@@ -208,7 +181,7 @@ class Standardizer:
         if not self._column_stats:
             msg = "The model is not fitted yet!"
             raise ValueError(msg)
-        self._validate_dataset(dataset, len(self._column_stats))
+        check_finite_matrix(dataset, n_features=len(self._column_stats))
         return self._transform(dataset)
 
     def fit_transform(self, dataset: list[list[float]]) -> list[list[float]]:
@@ -255,24 +228,3 @@ class Standardizer:
             msg = "Standardized values exceed the floating-point range"
             raise ValueError(msg)
         return score
-
-    @staticmethod
-    def _validate_dataset(dataset: list[list[float]], dimension: int | None = None) -> None:
-        """Validate finite, non-empty numeric rows, optionally against a fitted dimension."""
-        if not dataset or not dataset[0]:
-            msg = "The dataset must contain at least one sample and one feature"
-            raise ValueError(msg)
-        width = len(dataset[0])
-        if any(len(row) != width for row in dataset):
-            msg = "All rows must have the same number of columns"
-            raise ValueError(msg)
-        if dimension is not None and width != dimension:
-            msg = "Feature dimension does not match the training data"
-            raise ValueError(msg)
-        try:
-            finite = all(math.isfinite(value) for row in dataset for value in row)
-        except TypeError, OverflowError:
-            finite = False
-        if not finite:
-            msg = "Features must be finite numeric values"
-            raise ValueError(msg)
